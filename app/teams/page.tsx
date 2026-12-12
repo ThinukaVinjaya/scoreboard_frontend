@@ -1,10 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { getStoredTeams, getLiveBroadcastChannel } from '@/lib/storage';
-import { INITIAL_TEAMS } from '@/lib/mockData';
 import { api } from '@/lib/api';
 import { transformBackendTeam } from '@/lib/transformers';
 import { Team, Player } from '@/lib/types';
@@ -21,26 +19,31 @@ export default function TeamsPage() {
   const { isOpen } = useRegistrationStatus();
   const [teams, setTeams] = useState<Team[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'approved' | 'pending' | 'rejected'>('all');
   const [selectedTeam, setSelectedTeam] = useState<Team | null>(null);
 
-  useEffect(() => {
-    // Query public teams API directly from database
-    api.public
-      .getTeams()
-      .then((res) => {
-        if (res?.success && Array.isArray(res.data)) {
-          setTeams(res.data.map(transformBackendTeam));
-        }
-      })
-      .catch((err) => {
-        console.error('Failed to query public teams:', err);
-      })
-      .finally(() => {
-        setLoading(false);
-      });
+  const loadTeams = useCallback(async () => {
+    setLoading(true);
+    setLoadError(false);
+    try {
+      const res = await api.public.getTeams();
+      if (!res?.success || !Array.isArray(res.data)) {
+        throw new Error('The public teams API returned an invalid response.');
+      }
+      setTeams(res.data.map(transformBackendTeam));
+    } catch (err) {
+      console.error('Failed to query public teams:', err);
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadTeams();
+  }, [loadTeams]);
 
   const filteredTeams = (teams || []).filter((team) => {
     if (!team) return false;
@@ -110,7 +113,24 @@ export default function TeamsPage() {
           </div>
         </div>
 
-        {filteredTeams.length === 0 ? (
+        {loading ? (
+          <div className="text-center py-20 border border-dashed border-gunmetal bg-surface/30 p-8" role="status">
+            <p className="text-xs font-mono text-mutedText">LOADING REGISTERED SQUADS...</p>
+          </div>
+        ) : loadError ? (
+          <div className="text-center py-20 border border-dashed border-gunmetal bg-surface/30 p-8" role="alert">
+            <Shield className="w-12 h-12 text-mutedText mx-auto mb-3 opacity-40" />
+            <h3 className="font-display font-bold text-lg text-tacticalWhite uppercase">
+              Unable to Load Squads
+            </h3>
+            <p className="text-xs font-mono text-mutedText mt-1 mb-6">
+              The database-backed team list could not be reached. Please try again.
+            </p>
+            <Button onClick={() => void loadTeams()} variant="ghost" size="sm">
+              RETRY
+            </Button>
+          </div>
+        ) : filteredTeams.length === 0 ? (
           <div className="text-center py-20 border border-dashed border-gunmetal bg-surface/30 p-8">
             <Shield className="w-12 h-12 text-mutedText mx-auto mb-3 opacity-40" />
             <h3 className="font-display font-bold text-lg text-tacticalWhite uppercase">

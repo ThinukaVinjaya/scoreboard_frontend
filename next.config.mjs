@@ -1,6 +1,23 @@
 /** @type {import('next').NextConfig} */
+const rawApiUrl =
+  process.env.API_PROXY_TARGET ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  'https://scoreboard-xi-five.vercel.app/api';
+const cleanApiUrl = rawApiUrl.replace(/\/+$/, '');
+const apiBaseUrl = cleanApiUrl.endsWith('/api')
+  ? cleanApiUrl
+  : `${cleanApiUrl}/api`;
+
 const nextConfig = {
   reactStrictMode: true,
+  async rewrites() {
+    return [
+      {
+        source: '/api/:path*',
+        destination: `${apiBaseUrl}/:path*`,
+      },
+    ];
+  },
   async headers() {
     return [
       {

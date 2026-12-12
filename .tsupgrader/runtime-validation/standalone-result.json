@@ -1,0 +1,264 @@
+{
+  "planHash": "0306c33f18251899c6e41e72f3b34e9868e223578a008bbcabe27259a9be1a71",
+  "phase": "standalone",
+  "recordedAtUtc": "2026-12-12T07:17:22.4450952Z",
+  "retryCount": 1,
+  "resetBaseline": false,
+  "complete": true,
+  "result": {
+    "setupSucceeded": true,
+    "setupDurationMs": 34186,
+    "setupFailureOutput": null,
+    "assertions": [
+      {
+        "name": "typescript-check",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "",
+        "durationMs": 10985
+      },
+      {
+        "name": "lint",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "npm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm.\r\n\r\n\u003E cst-lan-challenge-2026@1.0.0 lint\r\n\u003E next lint\r\n\r\n\u0060next lint\u0060 is deprecated and will be removed in Next.js 16.\r\nFor new projects, use create-next-app to choose your preferred linter.\r\nFor existing projects, migrate to the ESLint CLI:\r\nnpx @next/codemod@canary next-lint-to-eslint-cli .\r\n\r\n\u2714 No ESLint warnings or errors\r\n",
+        "durationMs": 6883
+      },
+      {
+        "name": "tests-pass",
+        "kind": "process",
+        "verificationMethod": "test-results",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "npm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm.\r\n\r\n\u003E cst-lan-challenge-2026@1.0.0 test\r\n\u003E vitest run\r\n\r\n\r\n RUN  v4.1.12 D:/lan chalange/frontend\r\n\r\n\r\n Test Files  1 passed (1)\r\n      Tests  1 passed (1)\r\n   Start at  12:46:29\r\n   Duration  430ms (transform 67ms, setup 0ms, import 106ms, tests 33ms, environment 1ms)\r\n\r\n",
+        "durationMs": 3048,
+        "testResults": {
+          "testFramework": "vitest",
+          "runnerDetectedFrom": "package_json",
+          "testsTotal": 1,
+          "testsPassed": 1,
+          "testsFailed": 0,
+          "testsSkipped": 0,
+          "parseFailed": false
+        }
+      },
+      {
+        "name": "production-build",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "npm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm.\r\n\r\n\u003E cst-lan-challenge-2026@1.0.0 build\r\n\u003E next build\r\n\r\n   \u25B2 Next.js 15.5.29\r\n   - Environments: .env.local, .env.production\r\n\r\n   Creating an optimized production build ...\r\n \u2713 Compiled successfully in 3.5s\r\n   Linting and checking validity of types ...\r\n   Collecting page data ...\r\n   Generating static pages (0/23) ...\r\n   Generating static pages (5/23) \r\n   Generating static pages (11/23) \r\n   Generating static pages (17/23) \r\n \u2713 Generating static pages (23/23)\r\n   Finalizing page optimization ...\r\n   Collecting build traces ...\r\n\r\nRoute (app)                                 Size  First Load JS\r\n\u250C \u25CB /                                    16.5 kB         186 kB\r\n\u251C \u25CB /_not-found                            131 B         103 kB\r\n\u251C \u25CB /about                               10.2 kB         131 kB\r\n\u251C \u25CB /admin                                 128 B         118 kB\r\n\u251C \u25CB /admin/countdown                     7.91 kB         132 kB\r\n\u251C \u25CB /admin/dashboard                     8.24 kB         132 kB\r\n\u251C \u25CB /admin/login                           128 B         118 kB\r\n\u251C \u25CB /admin/matches                       10.4 kB         134 kB\r\n\u251C \u25CB /admin/players                       5.37 kB         133 kB\r\n\u251C \u25CB /admin/registrations                 5.83 kB         141 kB\r\n\u251C \u25CB /admin/scoreboard                    6.92 kB         134 kB\r\n\u251C \u25CB /admin/settings                      5.18 kB         129 kB\r\n\u251C \u25CB /admin/teams                         6.59 kB         142 kB\r\n\u251C \u25CB /icon.svg                                0 B            0 B\r\n\u251C \u25CB /register                              18 kB         139 kB\r\n\u251C \u25CB /robots.txt                            131 B         103 kB\r\n\u251C \u25CB /schedule                            5.27 kB         130 kB\r\n\u251C \u25CB /scoreboard                          5.67 kB         147 kB\r\n\u251C \u25CB /scoreboard/live                     6.03 kB         148 kB\r\n\u251C \u25CB /sitemap.xml                           131 B         103 kB\r\n\u2514 \u25CB /teams                               8.07 kB         129 kB\r\n\u002B First Load JS shared by all             103 kB\r\n  \u251C chunks/255-73938ce8a8eac1ad.js       46.6 kB\r\n  \u251C chunks/4bd1b696-c023c6e3521b1417.js  54.2 kB\r\n  \u2514 other shared chunks (total)          1.99 kB\r\n\r\n\r\n\u25CB  (Static)  prerendered as static content\r\n\r\n",
+        "durationMs": 32782
+      },
+      {
+        "name": "home-route",
+        "kind": "http-probe",
+        "verificationMethod": "http-status",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": null,
+        "outputSample": "HTTP 200\n\u003C!DOCTYPE html\u003E\u003Chtml lang=\u0022en\u0022\u003E\u003Chead\u003E\u003Cmeta charSet=\u0022utf-8\u0022/\u003E\u003Cmeta name=\u0022viewport\u0022 content=\u0022width=device-width, initial-scale=1\u0022/\u003E\u003Clink rel=\u0022preload\u0022 as=\u0022image\u0022 imageSrcSet=\u0022/_next/image?url=%2Fimages%2Fcyber-strike-logo.png\u0026amp;w=256\u0026amp;q=75 1x, /_next/image?url=%2Fimages%2Fcyber-strike-logo.png\u0026amp;w=384\u0026amp;q=75 2x\u0022/\u003E\u003Clink rel=\u0022stylesheet\u0022 href=\u0022/_next/static/css/app/layout.css?v=1797059835778\u0022 data-precedence=\u0022next_static/css/app/layout.css\u0022/\u003E\u003Clink rel=\u0022preload\u0022 as=\u0022script\u0022 fetchPriority=\u0022low\u0022 href=\u0022/_next/static/chunks/webpack.js?v=1797059835778\u0022/\u003E\u003Cscript src=\u0022/_next/static/chunks/main-app.js?v=1797059835778\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/app-pages-internals.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/app/layout.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/app/error.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/app/not-found.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/app/page.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/app/global-error.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/polyfills.js\u0022 noModule=\u0022\u0022\u003E\u003C/script\u003E\u003C/head\u003E\u003Cbody class=\u0022bg-background text-primaryText font-sans min-h-screen flex flex-col antialiased selection:bg-cyan selection:text-background\u0022\u003E\u003Cdiv hidden=\u0022\u0022\u003E\u003C!--$?--\u003E\u003Ctemplate id=\u0022B:0\u0022\u003E\u003C/template\u003E\u003C!--/$--\u003E\u003C/div\u003E\u003Ccanvas aria-hidden=\u0022true\u0022 class=\u0022fixed inset-0 pointer-events-none z-[25] select-none\u0022 style=\u0022will-change:transform\u0022\u003E\u003C/canvas\u003E\u003Cheader class=\u0022fixed top-0 left-0 right-0 z-50 h-16 transition-all duration-300 ease-in-out -translate-y-full opacity-0 pointer-events-none bg-gradient-to-b from-military-black/90 via-military-black/60 to-transparent border-b border-transparent\u0022\u003E\u003Cdiv class=\u0022max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-full flex items-center justify-between\u0022\u003E\u003Cdiv class=\u0022flex-1 flex items-center justify-start min-w-0\u0022\u003E\u003Ca class=\u0022flex items-center gap-2.5 sm:gap-3 group shrink-0 py-1\u0022 title=\u0022Cyber Strike of Titans 2026 - CST LAN Challenge\u0022 href=\u0022/\u0022\u003E\u003Cdiv class=\u0022relative h-8 sm:h-9 md:h-10 lg:h-11 w-auto aspect-[1024/456] shrink-0 transition-transform duration-200 group-hover:scale-105\u0022\u003E\u003Cimg alt=\u0022Cyber Strike of Titans 2026\u0022 width=\u0022130\u0022 height=\u002258\u0022 decoding=\u0022async\u0022 data-nimg=\u00221\u0022 class=\u0022h-8 sm:h-9 md:h-10 lg:h-11 w-auto object-contain filter drop-shadow-[0_2px_10px_rgba(255,208,0,0.25)]\u0022 style=\u0022color:transparent\u0022 srcSet=\u0022/_next/image?url=%2Fimages%2Fcyber-strike-logo.png\u0026amp;w=256\u0026amp;q=75 1x, /_next/image?url=%2Fimages%2Fcyber-strike-logo.png\u0026amp;w=384\u0026amp;q=75 2x\u0022 src=\u0022/_next/image?url=%2Fimages%2Fcyber-strike-logo.png\u0026amp;w=384\u0026amp;q=75\u0022/\u003E\u003C/div\u003E\u003C/a\u003E\u003C/div\u003E\u003Cnav class=\u0022hidden lg:flex items-center gap-0.5 xl:gap-2 shrink-0\u0022\u003E\u003Ca class=\u0022group relative px-2 xl:px-3 py-1.5 text-xs font-mono font-semibold uppercase tracking-wider transition-colors duration-200 flex items-center shrink-0 whitespace-nowrap text-sand\u0022 href=\u0022/\u0022\u003E\u003Cspan class=\u0022relative\u0022\u003EHome\u003C/span\u003E\u003Cspan class=\u0022absolute bottom-0 left-2 right-2 xl:left-3 xl:right-3 h-0.5 transition-all duration-200 bg-sand shadow-[0_0_8px_rgba(194,178,138,0.6)] opacity-100 scale-x-100\u0022\u003E\u003C/span\u003E\u003C/a\u003E\u003Ca class=\u0022group relative px-2 xl:px-3 py-1.5 text-xs font-mono font-semibold uppercase tracking-wider transition-colors duration-200 flex items-center shrink-0 whitespace-nowrap text-mutedText hover:text-sand\u0022 href=\u0022/about\u0022\u003E\u003Cspan class=\u0022relative\u0022\u003EAbout\u003C/span\u003E\u003Cspan class=\u0022absolute bottom-0 left-2 right-2 xl:left-3 xl:right-3 h-0.5 transition-all duration-200 bg-sand/70 opacity-0 scale-x-75 group-hover:opacity-100 group-hover:scale-x-100 group-hover:shadow-[0_0_8px_rgba(194,178,138,0.4)]\u0022\u003E\u003C/span\u003E\u003C/a\u003E\u003Ca class=\u0022group relative px-2 xl:px-3 py-1.5 text-xs font-mono font-semibold uppercase tracking-wider transition-colors duration-200 flex items-center shrink-0 whitespace-nowrap text-mutedText hover:text-sand\u0022 href=\u0022/#prizepool\u0022\u003E\u003Cspan class=\u0022relative\u0022\u003EPrizes\u003C/span\u003E\u003Cspan class=\u0022absolute bottom-0 left-2 right-2 xl:left-3 xl:right-3 h-0.5 transition-all duration-200 bg-sand/70 opacity-0 scale-x-75 group-hover:opacity-100 group-hover:scale-x-100 group-hover:shadow-[0_0_8px_rgba(194,178\n\u2026[truncated]",
+        "durationMs": 14004
+      },
+      {
+        "name": "api-proxy-settings",
+        "kind": "http-probe",
+        "verificationMethod": "http-status",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": null,
+        "outputSample": "HTTP 200\n{\u0022success\u0022:true,\u0022message\u0022:\u0022Tournament settings retrieved\u0022,\u0022data\u0022:{\u0022eventName\u0022:\u0022CST LAN Challenge 2026\u0022,\u0022gameName\u0022:\u0022Call of Duty 4: Modern Warfare\u0022,\u0022organizerName\u0022:\u0022Computer Science and Technology Degree Programme\u0022,\u0022universityName\u0022:\u0022Uva Wellassa University of Sri Lanka\u0022,\u0022degreeProgramme\u0022:\u0022Computer Science and Technology\u0022,\u0022eventDate\u0022:\u00222026-12-12T03:30:00.000Z\u0022,\u0022tournamentDate\u0022:\u00222026-12-12T03:30:00.000Z\u0022,\u0022registrationDeadline\u0022:\u00222026-11-12T23:59:59.000Z\u0022,\u0022eventStatus\u0022:\u0022CHECK-IN PHASE\u0022,\u0022registrationOpen\u0022:false,\u0022tournamentFormat\u0022:\u00225v5 Competitive Promod (MR12 Format) - Inter-Degree Championship\u0022,\u0022announcementText\u0022:\u0022UWU LAN Challenge 2026 live at Uva Wellassa University E1 Hall. 5v5 MR12 Call of Duty 4 PromodLive 2.20 EU championship.\u0022,\u0022livestreamUrl\u0022:\u0022https://twitch.tv/cst_lan_challenge\u0022,\u0022playoffTreePublished\u0022:true}}\n--- server output ---\nnpm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm.\r\n\r\n\u003E cst-lan-challenge-2026@1.0.0 dev\r\n\u003E next dev -p 3000\r\n\r\n   \u25B2 Next.js 15.5.29\r\n   - Local:        http://localhost:3000\r\n   - Network:      http://26.128.191.233:3000\r\n   - Environments: .env.local\r\n\r\n \u2713 Starting...\r\n \u2713 Ready in 3.3s\r\n",
+        "durationMs": 5854
+      }
+    ],
+    "executions": [
+      {
+        "source": "setup[0]",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "args": [
+          "ci"
+        ],
+        "cwd": "D:\\lan chalange\\frontend",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.15.1",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "11.5.2",
+        "cleanup": {
+          "RootProcessId": 11760,
+          "Completed": true,
+          "ProcessesObserved": 7,
+          "ProcessesTerminated": 0,
+          "Failure": null
+        }
+      },
+      {
+        "source": "typescript-check",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npx.CMD",
+        "args": [
+          "tsc",
+          "--noEmit"
+        ],
+        "cwd": "D:\\lan chalange\\frontend",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": null,
+        "nodeVersion": null,
+        "packageManager": null,
+        "packageManagerExecutable": null,
+        "packageManagerVersion": null,
+        "cleanup": {
+          "RootProcessId": 22632,
+          "Completed": true,
+          "ProcessesObserved": 7,
+          "ProcessesTerminated": 1,
+          "Failure": null
+        }
+      },
+      {
+        "source": "lint",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "args": [
+          "run",
+          "lint"
+        ],
+        "cwd": "D:\\lan chalange\\frontend",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.15.1",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "11.5.2",
+        "cleanup": {
+          "RootProcessId": 11912,
+          "Completed": true,
+          "ProcessesObserved": 11,
+          "ProcessesTerminated": 1,
+          "Failure": null
+        }
+      },
+      {
+        "source": "tests-pass",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "args": [
+          "test"
+        ],
+        "cwd": "D:\\lan chalange\\frontend",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.15.1",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "11.5.2",
+        "cleanup": {
+          "RootProcessId": 37532,
+          "Completed": true,
+          "ProcessesObserved": 8,
+          "ProcessesTerminated": 1,
+          "Failure": null
+        }
+      },
+      {
+        "source": "production-build",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "args": [
+          "run",
+          "build"
+        ],
+        "cwd": "D:\\lan chalange\\frontend",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.15.1",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "11.5.2",
+        "cleanup": {
+          "RootProcessId": 2736,
+          "Completed": true,
+          "ProcessesObserved": 38,
+          "ProcessesTerminated": 1,
+          "Failure": null
+        }
+      },
+      {
+        "source": "home-route",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "args": [
+          "run",
+          "dev"
+        ],
+        "cwd": "D:\\lan chalange\\frontend",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.15.1",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "11.5.2",
+        "cleanup": {
+          "RootProcessId": 4536,
+          "Completed": true,
+          "ProcessesObserved": 12,
+          "ProcessesTerminated": 6,
+          "Failure": null
+        }
+      },
+      {
+        "source": "api-proxy-settings",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "args": [
+          "run",
+          "dev"
+        ],
+        "cwd": "D:\\lan chalange\\frontend",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.15.1",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "11.5.2",
+        "cleanup": {
+          "RootProcessId": 9844,
+          "Completed": true,
+          "ProcessesObserved": 12,
+          "ProcessesTerminated": 6,
+          "Failure": null
+        }
+      }
+    ]
+  }
+}

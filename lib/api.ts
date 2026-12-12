@@ -1,7 +1,4 @@
-const rawApiUrl =
-  process.env.NEXT_PUBLIC_API_URL || 'https://scoreboard-xi-five.vercel.app/api';
-const cleanUrl = rawApiUrl.replace(/\/+$/, '');
-export const API_BASE_URL = cleanUrl.endsWith('/api') ? cleanUrl : `${cleanUrl}/api`;
+export const API_BASE_URL = '/api';
 
 export interface ApiResponseWrapper<T = any> {
   success: boolean;
@@ -35,26 +32,7 @@ class ApiClient {
       }
     }
 
-    const targetUrls: string[] = [];
-    if (typeof window !== 'undefined') {
-      const isLocalHost =
-        window.location.hostname === 'localhost' ||
-        window.location.hostname === '127.0.0.1';
-      if (isLocalHost) {
-        // Prioritize local backend on port 5000 when developing locally
-        targetUrls.push(`http://localhost:5000/api${endpoint}`);
-        if (!url.includes('localhost:5000')) {
-          targetUrls.push(url);
-        }
-      } else {
-        targetUrls.push(url);
-        if (!url.includes('scoreboard-xi-five.vercel.app')) {
-          targetUrls.push(`https://scoreboard-xi-five.vercel.app/api${endpoint}`);
-        }
-      }
-    } else {
-      targetUrls.push(url);
-    }
+    const targetUrls = [url];
 
     let lastError: any = null;
 
@@ -247,14 +225,7 @@ class ApiClient {
       if (token) params.set('token', token);
       const qs = params.toString() ? `?${params.toString()}` : '';
 
-      let base = API_BASE_URL;
-      if (typeof window !== 'undefined') {
-        const isLocalHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-        if (isLocalHost && !API_BASE_URL.includes('localhost:5000')) {
-          base = 'http://localhost:5000/api';
-        }
-      }
-      return `${base}/admin/registrations/${registrationId}/players/${playerIndex}/config${qs}`;
+      return `${API_BASE_URL}/admin/registrations/${registrationId}/players/${playerIndex}/config${qs}`;
     },
 
     getTeamPlayerConfigDownloadUrl: (teamId: string, playerIndex: number) => {
@@ -268,14 +239,7 @@ class ApiClient {
       if (token) params.set('token', token);
       const qs = params.toString() ? `?${params.toString()}` : '';
 
-      let base = API_BASE_URL;
-      if (typeof window !== 'undefined') {
-        const isLocalHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-        if (isLocalHost && !API_BASE_URL.includes('localhost:5000')) {
-          base = 'http://localhost:5000/api';
-        }
-      }
-      return `${base}/admin/teams/${teamId}/players/${playerIndex}/config${qs}`;
+      return `${API_BASE_URL}/admin/teams/${teamId}/players/${playerIndex}/config${qs}`;
     },
 
     getTeams: (params?: { search?: string; active?: string }) => {
