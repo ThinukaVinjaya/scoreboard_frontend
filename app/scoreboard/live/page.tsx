@@ -7,7 +7,7 @@ import { useSearchParams } from 'next/navigation';
 import { getStoredMatches, getLiveBroadcastChannel, getActiveLiveMatch, getStoredTeams, isPlayoffTreePublished, setPlayoffTreePublished, areSingleMatchesEquivalent, areMatchesEquivalent, syncDatabaseMatchesToStorage } from '@/lib/storage';
 import { INITIAL_MATCHES, INITIAL_TEAMS, getMapImage } from '@/lib/mockData';
 import { api } from '@/lib/api';
-import { transformBackendMatch } from '@/lib/transformers';
+import { transformBackendMatch, transformBackendTeam } from '@/lib/transformers';
 import { Match, Team } from '@/lib/types';
 import PlayoffBracketTree from '@/components/scoreboard/PlayoffBracketTree';
 import {
@@ -91,27 +91,61 @@ function StageProjectorScoreboardContent() {
     }
 
     api.public.getScoreboard().then((res) => {
-      if (res?.success && res.data?.liveMatches && res.data.liveMatches.length > 0) {
-        const liveBackend = transformBackendMatch(res.data.liveMatches[0]);
-        if (!queryMatchId || liveBackend.id === queryMatchId) {
-          setActiveMatch((prev) => {
-            if (areSingleMatchesEquivalent(prev, liveBackend)) return prev;
-            if (prev && prev.id === liveBackend.id && (prev.scoreA !== liveBackend.scoreA || prev.scoreB !== liveBackend.scoreB || prev.c4Planted !== liveBackend.c4Planted)) {
-              setLastUpdateEffect(true);
-              playBeep(liveBackend.c4Planted ? 440 : 880, 0.2);
-              setTimeout(() => setLastUpdateEffect(false), 800);
+      if (res?.success && res.data) {
+        if (res.data.playoffTreePublished !== undefined) {
+          const pub = Boolean(res.data.playoffTreePublished);
+          setIsTreePublished(pub);
+          setPlayoffTreePublished(pub);
+        }
+
+        const apiMatches: Match[] = [];
+        if (Array.isArray(res.data.liveMatches)) {
+          apiMatches.push(...res.data.liveMatches.map(transformBackendMatch));
+        }
+        if (Array.isArray(res.data.upcomingMatches)) {
+          apiMatches.push(...res.data.upcomingMatches.map(transformBackendMatch));
+        }
+        if (Array.isArray(res.data.completedMatches)) {
+          apiMatches.push(...res.data.completedMatches.map(transformBackendMatch));
+        }
+        if (Array.isArray(res.data.playoffMatches)) {
+          const playoffBackend = res.data.playoffMatches.map(transformBackendMatch);
+          for (const pm of playoffBackend) {
+            if (!apiMatches.some((m) => m.id === pm.id || (m.matchNumber && pm.matchNumber && m.matchNumber === pm.matchNumber))) {
+              apiMatches.push(pm);
             }
-            return liveBackend;
+          }
+        }
+        if (apiMatches.length > 0) {
+          setMatches((prev) => (areMatchesEquivalent(prev, apiMatches) ? prev : apiMatches));
+          syncDatabaseMatchesToStorage(apiMatches);
+        }
+
+        if (Array.isArray(res.data.standings) && res.data.standings.length > 0) {
+          setTeams(res.data.standings.map(transformBackendTeam));
+        }
+
+        if (Array.isArray(res.data.liveMatches) && res.data.liveMatches.length > 0) {
+          const liveBackend = transformBackendMatch(res.data.liveMatches[0]);
+          if (!queryMatchId || liveBackend.id === queryMatchId) {
+            setActiveMatch((prev) => {
+              if (areSingleMatchesEquivalent(prev, liveBackend)) return prev;
+              if (prev && prev.id === liveBackend.id && (prev.scoreA !== liveBackend.scoreA || prev.scoreB !== liveBackend.scoreB || prev.c4Planted !== liveBackend.c4Planted)) {
+                setLastUpdateEffect(true);
+                playBeep(liveBackend.c4Planted ? 440 : 880, 0.2);
+                setTimeout(() => setLastUpdateEffect(false), 800);
+              }
+              return liveBackend;
+            });
+          }
+        } else if (!queryMatchId && Array.isArray(res.data.upcomingMatches) && res.data.upcomingMatches.length > 0) {
+          // Fallback to first upcoming match only if no active match
+          setActiveMatch((prev) => {
+            if (prev && prev.status === 'live') return prev;
+            const up = transformBackendMatch(res.data.upcomingMatches[0]);
+            return areSingleMatchesEquivalent(prev, up) ? prev : up;
           });
         }
-        syncDatabaseMatchesToStorage(res.data.liveMatches.map(transformBackendMatch));
-      } else if (!queryMatchId && res?.success && Array.isArray(res.data?.upcomingMatches) && res.data.upcomingMatches.length > 0) {
-        // Fallback to first upcoming match only if no active match
-        setActiveMatch((prev) => {
-          if (prev && prev.status === 'live') return prev;
-          const up = transformBackendMatch(res.data.upcomingMatches[0]);
-          return areSingleMatchesEquivalent(prev, up) ? prev : up;
-        });
       }
     }).catch(() => {});
   }, [queryMatchId, playBeep]);

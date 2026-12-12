@@ -353,11 +353,32 @@ export const refresh16PlayoffTreeFromApprovedTeams = (providedTeams?: Team[]): M
 };
 
 export const publishManuallyScheduledPlayoffMatches = (): Match[] => {
-  const playoffMatches = getStoredMatches().filter((match) =>
-    ['round_of_16', 'quarterfinals', 'semifinals', 'final', 'third_place'].includes(
-      match.bracketRound || ''
-    )
+  const allMatches = getStoredMatches();
+  const playoffMatches = allMatches.filter(
+    (match) =>
+      [
+        'round_of_16',
+        'round_of_8',
+        'quarterfinals',
+        'semifinals',
+        'final',
+        'third_place',
+        'playoffs',
+      ].includes(match.bracketRound || '') ||
+      (!match.bracketRound &&
+        /round of 16|r16|first round|1st round|night match|quarterfinal|semifinal|grand final|playoff/i.test(
+          match.stage || ''
+        ))
   );
+  if (playoffMatches.length > 0) {
+    const { updatedMatches, isUpdated } = analyzeAndAdvanceBracketWinners(
+      allMatches,
+      getStoredTeams()
+    );
+    if (isUpdated) {
+      notifyMatchesUpdated(updatedMatches);
+    }
+  }
   setPlayoffTreePublished(playoffMatches.length > 0);
   return playoffMatches;
 };
@@ -657,7 +678,17 @@ export const syncDatabaseMatchesToStorage = (backendMatches: Match[]): void => {
 
     const merged = [...backendMatches];
     for (const ex of existing) {
-      if (!merged.some((m) => m.id === ex.id || (m.matchNumber && m.matchNumber === ex.matchNumber))) {
+      const sameSlot = Boolean(
+        ex.bracketRound &&
+          ex.bracketPosition &&
+          merged.some(
+            (m) => m.bracketRound === ex.bracketRound && m.bracketPosition === ex.bracketPosition
+          )
+      );
+      if (
+        !sameSlot &&
+        !merged.some((m) => m.id === ex.id || (m.matchNumber && m.matchNumber === ex.matchNumber))
+      ) {
         merged.push(ex);
       }
     }
@@ -683,8 +714,12 @@ export const areMatchesEquivalent = (a: Match[], b: Match[]): boolean => {
       m1.teamASide !== m2.teamASide ||
       m1.teamBSide !== m2.teamBSide ||
       m1.winnerId !== m2.winnerId ||
+      m1.teamAId !== m2.teamAId ||
+      m1.teamBId !== m2.teamBId ||
       m1.teamAName !== m2.teamAName ||
-      m1.teamBName !== m2.teamBName
+      m1.teamBName !== m2.teamBName ||
+      m1.bracketRound !== m2.bracketRound ||
+      m1.bracketPosition !== m2.bracketPosition
     ) {
       return false;
     }
@@ -870,10 +905,11 @@ export const updateMatchScore = (
     ...(mvp !== undefined ? { mvp } : {}),
   };
 
-  notifyMatchesUpdated(matches, matchId);
+  const { updatedMatches } = analyzeAndAdvanceBracketWinners(matches, getStoredTeams());
+  notifyMatchesUpdated(updatedMatches, matchId);
 
   // Recalculate standings when match is updated or completed
-  recalculateStandings(matches);
+  recalculateStandings(updatedMatches);
   return true;
 };
 
@@ -938,9 +974,10 @@ export const incrementMatchScore = (
   }
 
   matches[index] = match;
-  notifyMatchesUpdated(matches, matchId);
-  recalculateStandings(matches);
-  return match;
+  const { updatedMatches } = analyzeAndAdvanceBracketWinners(matches, getStoredTeams());
+  notifyMatchesUpdated(updatedMatches, matchId);
+  recalculateStandings(updatedMatches);
+  return updatedMatches[index] || match;
 };
 
 // Halftime Side Switch (CT <-> T)
@@ -979,9 +1016,10 @@ export const setMatchLiveStatus = (matchId: string, status: Match['status']): Ma
   if (index === -1) return null;
 
   matches[index].status = status;
-  notifyMatchesUpdated(matches, matchId);
-  recalculateStandings(matches);
-  return matches[index];
+  const { updatedMatches } = analyzeAndAdvanceBracketWinners(matches, getStoredTeams());
+  notifyMatchesUpdated(updatedMatches, matchId);
+  recalculateStandings(updatedMatches);
+  return updatedMatches[index];
 };
 
 // Update arbitrary match properties
@@ -991,11 +1029,12 @@ export const updateLiveMatch = (matchId: string, updates: Partial<Match>): Match
   if (index === -1) return null;
 
   matches[index] = { ...matches[index], ...updates };
-  notifyMatchesUpdated(matches, matchId);
+  const { updatedMatches } = analyzeAndAdvanceBracketWinners(matches, getStoredTeams());
+  notifyMatchesUpdated(updatedMatches, matchId);
   if (updates.status === 'completed' || updates.scoreA !== undefined || updates.scoreB !== undefined) {
-    recalculateStandings(matches);
+    recalculateStandings(updatedMatches);
   }
-  return matches[index];
+  return updatedMatches[index];
 };
 
 export const recalculateStandings = (matches: Match[]) => {

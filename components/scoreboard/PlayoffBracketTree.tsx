@@ -37,7 +37,7 @@ import Button from '@/components/ui/Button';
 import { api } from '@/lib/api';
 import { Match, Team, PlayoffBracket, CS2Map } from '@/lib/types';
 import { getMapImage } from '@/lib/mockData';
-import { getPlayoffBracket } from '@/lib/playoffEngine';
+import { getPlayoffBracket, analyzeAndAdvanceBracketWinners } from '@/lib/playoffEngine';
 import {
   getLiveBroadcastChannel,
   isPlayoffTreePublished,
@@ -149,19 +149,41 @@ export default function PlayoffBracketTree({
   const [isAuditoriumFullscreen, setIsAuditoriumFullscreen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Dynamic automatic bracket sizing: 16-squad vs 8-squad based on scheduled matches
+  // Dynamic automatic bracket sizing: 16-squad (8 first-round matches) vs 8-squad (4 first-round matches)
   const has16Matches = useMemo(() => {
     if (defaultMode === '8-squad') return false;
     if (defaultMode === '16-squad') return true;
 
-    return matches.some((match) => match.bracketRound === 'round_of_16') ||
-      matches.filter((match) => match.bracketRound === 'playoffs').length > 4;
+    const openingPlayoffs = matches.filter(
+      (match) =>
+        match.bracketRound === 'playoffs' ||
+        (!match.bracketRound &&
+          /night match|first round|1st round|opening playoff|round of 16|\br16\b/i.test(
+            match.stage || ''
+          ))
+    );
+
+    return (
+      matches.some((match) => match.bracketRound === 'round_of_16') ||
+      openingPlayoffs.length > 4 ||
+      openingPlayoffs.some((match) => (match.bracketPosition || 0) > 4)
+    );
   }, [matches, defaultMode]);
 
   const [viewStyle, setViewStyle] = useState<'bracket' | 'linear'>('bracket');
-  const bracket = useMemo(() => getPlayoffBracket(matches, teams), [matches, teams]);
+  const analyzedMatches = useMemo(
+    () => analyzeAndAdvanceBracketWinners(matches, teams).updatedMatches,
+    [matches, teams]
+  );
+  const bracket = useMemo(() => getPlayoffBracket(analyzedMatches, teams), [analyzedMatches, teams]);
   const displayBracket = useMemo(() => {
-    const fillSlots = (existing: Match[], count: number, prefix: string, label: string) => {
+    const fillSlots = (
+      existing: Match[],
+      count: number,
+      prefix: string,
+      label: string,
+      feederMode: 'tbd' | 'r16' | 'qf'
+    ) => {
       const slots = [...existing].sort((a, b) => (a.bracketPosition || 0) - (b.bracketPosition || 0));
       slots.forEach((match, index) => {
         if (!match.bracketPosition) match.bracketPosition = index + 1;
@@ -173,10 +195,18 @@ export default function PlayoffBracketTree({
             `${label} ${String(position).padStart(2, '0')}`
           );
           placeholder.bracketPosition = position;
-          placeholder.teamAName = `Winner Match ${(position - 1) * 2 + 1}`;
-          placeholder.teamBName = `Winner Match ${(position - 1) * 2 + 2}`;
-          placeholder.teamATag = 'WINNER';
-          placeholder.teamBTag = 'WINNER';
+          if (feederMode === 'tbd') {
+            placeholder.teamAName = 'TBD';
+            placeholder.teamBName = 'TBD';
+            placeholder.teamATag = 'TBD';
+            placeholder.teamBTag = 'TBD';
+          } else {
+            const feederLabel = feederMode === 'r16' ? 'R16' : 'QF';
+            placeholder.teamAName = `Winner ${feederLabel} ${(position - 1) * 2 + 1}`;
+            placeholder.teamBName = `Winner ${feederLabel} ${(position - 1) * 2 + 2}`;
+            placeholder.teamATag = `W.${feederLabel}${(position - 1) * 2 + 1}`;
+            placeholder.teamBTag = `W.${feederLabel}${(position - 1) * 2 + 2}`;
+          }
           slots.push(placeholder);
         }
       }
@@ -186,16 +216,22 @@ export default function PlayoffBracketTree({
     return {
       ...bracket,
       roundOf16: has16Matches
-        ? fillSlots(bracket.roundOf16 || [], 8, 'pending-r16', 'Round of 16')
+        ? fillSlots(bracket.roundOf16 || [], 8, 'pending-r16', 'Round of 16', 'tbd')
         : bracket.roundOf16,
-      quarterfinals: fillSlots(bracket.quarterfinals, 4, 'pending-qf', 'Quarterfinal'),
-      semifinals: fillSlots(bracket.semifinals, 2, 'pending-sf', 'Semifinal'),
+      quarterfinals: fillSlots(
+        bracket.quarterfinals,
+        4,
+        'pending-qf',
+        'Quarterfinal',
+        has16Matches ? 'r16' : 'tbd'
+      ),
+      semifinals: fillSlots(bracket.semifinals, 2, 'pending-sf', 'Semifinal', 'qf'),
       final: bracket.final || {
         ...createFallbackMatch('pending-final', 'Grand Final'),
         teamAName: 'Winner Semifinal 1',
         teamBName: 'Winner Semifinal 2',
-        teamATag: 'WINNER',
-        teamBTag: 'WINNER',
+        teamATag: 'W.SF1',
+        teamBTag: 'W.SF2',
       },
     };
   }, [bracket, has16Matches]);
@@ -548,14 +584,14 @@ export default function PlayoffBracketTree({
               </div>
             ) : viewStyle === 'linear' ? (
               <ProgressiveBracketView
-                matches={matches}
+                matches={analyzedMatches}
                 onSelectMatch={setSelectedMatch}
                 showConnectors={false}
               />
-            ) : defaultMode === '16-squad' ? (
+            ) : has16Matches && defaultMode !== '8-squad' ? (
               <DualWingBracket16View
                 bracket={displayBracket}
-                matches={matches}
+                matches={analyzedMatches}
                 activeHoverTeam={activeHoverTeam}
                 setActiveHoverTeam={setActiveHoverTeam}
                 onSelectMatch={setSelectedMatch}
@@ -563,7 +599,7 @@ export default function PlayoffBracketTree({
             ) : (
               <DualWingBracket8From16View
                 bracket={displayBracket}
-                matches={matches}
+                matches={analyzedMatches}
                 activeHoverTeam={activeHoverTeam}
                 setActiveHoverTeam={setActiveHoverTeam}
                 onSelectMatch={setSelectedMatch}
@@ -608,20 +644,19 @@ const bracketRoundForMatch = (match: Match): BracketRoundKey | null => {
     return match.bracketRound as BracketRoundKey;
   }
   const stage = (match.stage || '').toLowerCase();
-  if (stage.includes('night match') || stage.includes('first round') || stage.includes('playoff')) return 'playoffs';
-  if (stage.includes('round of 16')) return 'round_of_16';
+  if (stage.includes('round of 16') || /\br16\b/.test(stage)) return 'round_of_16';
+  if (stage.includes('night match') || stage.includes('first round') || stage.includes('1st round') || stage.includes('opening playoff') || stage.includes('playoff')) return 'playoffs';
   if (stage.includes('round of 8')) return 'round_of_8';
-  if (stage.includes('quarterfinal') || stage.includes('qf')) return 'quarterfinals';
-  if (stage.includes('semifinal') || stage.includes('sf')) return 'semifinals';
+  if (stage.includes('quarterfinal') || /\bqf\s*\d*\b/.test(stage)) return 'quarterfinals';
+  if (stage.includes('semifinal') || /\bsf\s*\d*\b/.test(stage)) return 'semifinals';
   if (stage.includes('final')) return 'final';
   return null;
 };
 
 const inferredNextBracketRound = (matchCount: number): BracketRoundKey =>
-  matchCount === 8 ? 'round_of_16' :
-  matchCount === 4 ? 'quarterfinals' :
-  matchCount === 2 ? 'semifinals' :
-  matchCount === 1 ? 'final' : 'playoffs';
+  matchCount > 4 ? 'round_of_16' :
+  matchCount > 2 ? 'quarterfinals' :
+  matchCount === 2 ? 'semifinals' : 'final';
 
 function ProgressiveBracketView({
   matches,
@@ -668,15 +703,26 @@ function ProgressiveBracketView({
 
     if (roundKey === 'final') break;
 
-    expectedMatches = Math.ceil(slotCount / 2);
-    let inferredRound = inferredNextBracketRound(expectedMatches);
-    if (inferredRound === roundKey) {
-      inferredRound = roundKey === 'playoffs' ? 'round_of_8' : 'playoffs';
+    if (roundKey === 'round_of_16') {
+      expectedMatches = 4;
+      roundKey = 'quarterfinals';
+    } else if (roundKey === 'quarterfinals' || roundKey === 'round_of_8') {
+      expectedMatches = 2;
+      roundKey = 'semifinals';
+    } else if (roundKey === 'semifinals') {
+      expectedMatches = 1;
+      roundKey = 'final';
+    } else {
+      expectedMatches = Math.ceil(slotCount / 2);
+      let inferredRound = inferredNextBracketRound(expectedMatches);
+      if (inferredRound === roundKey) {
+        inferredRound = roundKey === 'playoffs' ? 'round_of_8' : 'playoffs';
+      }
+      const laterActualRound = BRACKET_ROUNDS.find(
+        (round, index) => index > roundIndex && matchesByRound.has(round.key)
+      )?.key;
+      roundKey = matchesByRound.has(inferredRound) ? inferredRound : laterActualRound || inferredRound;
     }
-    const laterActualRound = BRACKET_ROUNDS.find(
-      (round, index) => index > roundIndex && matchesByRound.has(round.key)
-    )?.key;
-    roundKey = matchesByRound.has(inferredRound) ? inferredRound : laterActualRound || inferredRound;
   }
 
   const rowCount = Math.max(1, rounds[0].slots.length * 2 - 1);
@@ -1236,10 +1282,13 @@ function DualWingBracket16View({
   onSimulateWin,
   onSimulateRound,
 }: DualWingBracket16Props) {
-  const getAtPosition = (roundMatches: Match[] | undefined, position: number, id: string, label: string) =>
-    roundMatches?.find((match) => match.bracketPosition === position) ||
-    roundMatches?.[position - 1] ||
-    createFallbackMatch(id, label);
+  const getAtPosition = (roundMatches: Match[] | undefined, position: number, id: string, label: string) => {
+    const byPos = roundMatches?.find((match) => match.bracketPosition === position);
+    if (byPos) return byPos;
+    const fallback = roundMatches?.[position - 1];
+    if (fallback && !fallback.bracketPosition) return fallback;
+    return createFallbackMatch(id, label);
+  };
   const r16_1 = getAtPosition(bracket.roundOf16, 1, 'm-r16-1', 'Round of 16 - 01');
   const r16_2 = getAtPosition(bracket.roundOf16, 2, 'm-r16-2', 'Round of 16 - 02');
   const r16_3 = getAtPosition(bracket.roundOf16, 3, 'm-r16-3', 'Round of 16 - 03');
@@ -1259,13 +1308,38 @@ function DualWingBracket16View({
 
   const finalMatch = bracket.final || createFallbackMatch('m-gf', 'Grand Final');
 
+  const getWinnerId = (m?: Match | null): string | undefined => {
+    if (!m) return undefined;
+    if (m.winnerId) return String(m.winnerId);
+    if (m.status === 'completed' && m.scoreA !== m.scoreB) {
+      return m.scoreA > m.scoreB ? String(m.teamAId) : String(m.teamBId);
+    }
+    return undefined;
+  };
+
+  const r16_1W = getWinnerId(r16_1);
+  const r16_2W = getWinnerId(r16_2);
+  const r16_3W = getWinnerId(r16_3);
+  const r16_4W = getWinnerId(r16_4);
+  const r16_5W = getWinnerId(r16_5);
+  const r16_6W = getWinnerId(r16_6);
+  const r16_7W = getWinnerId(r16_7);
+  const r16_8W = getWinnerId(r16_8);
+  const qf_1W = getWinnerId(qf_1);
+  const qf_2W = getWinnerId(qf_2);
+  const qf_3W = getWinnerId(qf_3);
+  const qf_4W = getWinnerId(qf_4);
+  const sf_1W = getWinnerId(sf_1);
+  const sf_2W = getWinnerId(sf_2);
+  const finalW = getWinnerId(finalMatch);
+
   const simWin = (id?: string, side?: 'teamA' | 'teamB') =>
     onSimulateWin && id && side ? () => onSimulateWin(id, side) : undefined;
 
   // Dynamic Connector wire styling that illuminates the winning route
   const getWireClasses = (teamId?: string, winnerId?: string) => {
     const isHovered = activeHoverTeam && activeHoverTeam === teamId;
-    const isWinningRoute = winnerId && winnerId === teamId;
+    const isWinningRoute = Boolean(winnerId && teamId && winnerId === String(teamId));
     if (isHovered) {
       return 'stroke-white stroke-[3.5] filter drop-shadow-[0_0_12px_#fff] transition-all duration-300';
     }
@@ -1318,78 +1392,78 @@ function DualWingBracket16View({
 
         {/* ----------------- LEFT WING: PURPLE QUADRANT (TOP-LEFT) ----------------- */}
         <g className="text-purple-500" filter="url(#glowPurple)">
-          {/* Pair 1 (R16-1): Ghost Reapers & Shadow Vipers -> QF1 Team A */}
-          <path d="M 175,48 H 205 V 76 H 235" fill="none" className={getWireClasses(r16_1.teamAId, r16_1.winnerId)} />
-          <path d="M 175,104 H 205 V 76 H 235" fill="none" className={getWireClasses(r16_1.teamBId, r16_1.winnerId)} />
+          {/* Pair 1 (R16-1): -> QF1 Team A */}
+          <path d="M 175,48 H 205 V 76 H 235" fill="none" className={getWireClasses(r16_1.teamAId, r16_1W)} />
+          <path d="M 175,104 H 205 V 76 H 235" fill="none" className={getWireClasses(r16_1.teamBId, r16_1W)} />
 
-          {/* Pair 2 (R16-2): Night Spectres & Valkyrie 5 -> QF1 Team B */}
-          <path d="M 175,164 H 205 V 192 H 235" fill="none" className={getWireClasses(r16_2.teamAId, r16_2.winnerId)} />
-          <path d="M 175,220 H 205 V 192 H 235" fill="none" className={getWireClasses(r16_2.teamBId, r16_2.winnerId)} />
+          {/* Pair 2 (R16-2): -> QF1 Team B */}
+          <path d="M 175,164 H 205 V 192 H 235" fill="none" className={getWireClasses(r16_2.teamAId, r16_2W)} />
+          <path d="M 175,220 H 205 V 192 H 235" fill="none" className={getWireClasses(r16_2.teamBId, r16_2W)} />
 
           {/* QF1 -> Semifinal 1 Team A */}
-          <path d="M 405,76 H 440 V 290 H 480" fill="none" className={getWireClasses(qf_1.teamAId, qf_1.winnerId)} strokeWidth="2.5" />
-          <path d="M 405,192 H 440 V 290 H 480" fill="none" className={getWireClasses(qf_1.teamBId, qf_1.winnerId)} strokeWidth="2.5" />
+          <path d="M 405,76 H 440 V 290 H 480" fill="none" className={getWireClasses(qf_1.teamAId, qf_1W)} strokeWidth="2.5" />
+          <path d="M 405,192 H 440 V 290 H 480" fill="none" className={getWireClasses(qf_1.teamBId, qf_1W)} strokeWidth="2.5" />
         </g>
 
         {/* ----------------- LEFT WING: ORANGE QUADRANT (BOTTOM-LEFT) ----------------- */}
         <g className="text-orange-500" filter="url(#glowOrange)">
-          {/* Pair 3 (R16-3): Apex Hunters & Desert Foxes -> QF2 Team A */}
-          <path d="M 175,448 H 205 V 476 H 235" fill="none" className={getWireClasses(r16_3.teamAId, r16_3.winnerId)} />
-          <path d="M 175,504 H 205 V 476 H 235" fill="none" className={getWireClasses(r16_3.teamBId, r16_3.winnerId)} />
+          {/* Pair 3 (R16-3): -> QF2 Team A */}
+          <path d="M 175,448 H 205 V 476 H 235" fill="none" className={getWireClasses(r16_3.teamAId, r16_3W)} />
+          <path d="M 175,504 H 205 V 476 H 235" fill="none" className={getWireClasses(r16_3.teamBId, r16_3W)} />
 
-          {/* Pair 4 (R16-4): Titan Squad & Cyber Force -> QF2 Team B */}
-          <path d="M 175,564 H 205 V 592 H 235" fill="none" className={getWireClasses(r16_4.teamAId, r16_4.winnerId)} />
-          <path d="M 175,620 H 205 V 592 H 235" fill="none" className={getWireClasses(r16_4.teamBId, r16_4.winnerId)} />
+          {/* Pair 4 (R16-4): -> QF2 Team B */}
+          <path d="M 175,564 H 205 V 592 H 235" fill="none" className={getWireClasses(r16_4.teamAId, r16_4W)} />
+          <path d="M 175,620 H 205 V 592 H 235" fill="none" className={getWireClasses(r16_4.teamBId, r16_4W)} />
 
           {/* QF2 -> Semifinal 1 Team B */}
-          <path d="M 405,476 H 440 V 378 H 480" fill="none" className={getWireClasses(qf_2.teamAId, qf_2.winnerId)} strokeWidth="2.5" />
-          <path d="M 405,592 H 440 V 378 H 480" fill="none" className={getWireClasses(qf_2.teamBId, qf_2.winnerId)} strokeWidth="2.5" />
+          <path d="M 405,476 H 440 V 378 H 480" fill="none" className={getWireClasses(qf_2.teamAId, qf_2W)} strokeWidth="2.5" />
+          <path d="M 405,592 H 440 V 378 H 480" fill="none" className={getWireClasses(qf_2.teamBId, qf_2W)} strokeWidth="2.5" />
         </g>
 
         {/* ----------------- LEFT SEMIFINALS TO CENTER GRAND FINAL ----------------- */}
         <g className="text-purple-400">
-          <path d="M 600,290 H 645" fill="none" strokeWidth="3" className={sf_1.winnerId === sf_1.teamAId ? "stroke-purple-400 opacity-100 filter drop-shadow-[0_0_10px_#A855F7]" : "stroke-purple-400 opacity-25"} />
+          <path d="M 600,290 H 645" fill="none" strokeWidth="3" className={sf_1W && sf_1W === String(sf_1.teamAId) ? "stroke-purple-400 opacity-100 filter drop-shadow-[0_0_10px_#A855F7]" : "stroke-purple-400 opacity-25"} />
         </g>
         <g className="text-orange-400">
-          <path d="M 600,378 H 645" fill="none" strokeWidth="3" className={sf_1.winnerId === sf_1.teamBId ? "stroke-orange-400 opacity-100 filter drop-shadow-[0_0_10px_#F97316]" : "stroke-orange-400 opacity-25"} />
+          <path d="M 600,378 H 645" fill="none" strokeWidth="3" className={sf_1W && sf_1W === String(sf_1.teamBId) ? "stroke-orange-400 opacity-100 filter drop-shadow-[0_0_10px_#F97316]" : "stroke-orange-400 opacity-25"} />
         </g>
 
         {/* ----------------- RIGHT WING: CYAN QUADRANT (TOP-RIGHT) ----------------- */}
         <g className="text-cyan-400" filter="url(#glowCyan)">
-          {/* Pair 5 (R16-5): Alpha Protocol & Vortex Crew -> QF3 Team A */}
-          <path d="M 1205,48 H 1175 V 76 H 1145" fill="none" className={getWireClasses(r16_5.teamAId, r16_5.winnerId)} />
-          <path d="M 1205,104 H 1175 V 76 H 1145" fill="none" className={getWireClasses(r16_5.teamBId, r16_5.winnerId)} />
+          {/* Pair 5 (R16-5): -> QF3 Team A */}
+          <path d="M 1205,48 H 1175 V 76 H 1145" fill="none" className={getWireClasses(r16_5.teamAId, r16_5W)} />
+          <path d="M 1205,104 H 1175 V 76 H 1145" fill="none" className={getWireClasses(r16_5.teamBId, r16_5W)} />
 
-          {/* Pair 6 (R16-6): Delta Forces & Iron Clad 5 -> QF3 Team B */}
-          <path d="M 1205,164 H 1175 V 192 H 1145" fill="none" className={getWireClasses(r16_6.teamAId, r16_6.winnerId)} />
-          <path d="M 1205,220 H 1175 V 192 H 1145" fill="none" className={getWireClasses(r16_6.teamBId, r16_6.winnerId)} />
+          {/* Pair 6 (R16-6): -> QF3 Team B */}
+          <path d="M 1205,164 H 1175 V 192 H 1145" fill="none" className={getWireClasses(r16_6.teamAId, r16_6W)} />
+          <path d="M 1205,220 H 1175 V 192 H 1145" fill="none" className={getWireClasses(r16_6.teamBId, r16_6W)} />
 
           {/* QF3 -> Semifinal 2 Team A */}
-          <path d="M 975,76 H 940 V 290 H 900" fill="none" className={getWireClasses(qf_3.teamAId, qf_3.winnerId)} strokeWidth="2.5" />
-          <path d="M 975,192 H 940 V 290 H 900" fill="none" className={getWireClasses(qf_3.teamBId, qf_3.winnerId)} strokeWidth="2.5" />
+          <path d="M 975,76 H 940 V 290 H 900" fill="none" className={getWireClasses(qf_3.teamAId, qf_3W)} strokeWidth="2.5" />
+          <path d="M 975,192 H 940 V 290 H 900" fill="none" className={getWireClasses(qf_3.teamBId, qf_3W)} strokeWidth="2.5" />
         </g>
 
         {/* ----------------- RIGHT WING: RED QUADRANT (BOTTOM-RIGHT) ----------------- */}
         <g className="text-rose-500" filter="url(#glowRed)">
-          {/* Pair 7 (R16-7): Bravo Spectres & Phantom Unit -> QF4 Team A */}
-          <path d="M 1205,448 H 1175 V 476 H 1145" fill="none" className={getWireClasses(r16_7.teamAId, r16_7.winnerId)} />
-          <path d="M 1205,504 H 1175 V 476 H 1145" fill="none" className={getWireClasses(r16_7.teamBId, r16_7.winnerId)} />
+          {/* Pair 7 (R16-7): -> QF4 Team A */}
+          <path d="M 1205,448 H 1175 V 476 H 1145" fill="none" className={getWireClasses(r16_7.teamAId, r16_7W)} />
+          <path d="M 1205,504 H 1175 V 476 H 1145" fill="none" className={getWireClasses(r16_7.teamBId, r16_7W)} />
 
-          {/* Pair 8 (R16-8): Omega Protocol & Raven Clan -> QF4 Team B */}
-          <path d="M 1205,564 H 1175 V 592 H 1145" fill="none" className={getWireClasses(r16_8.teamAId, r16_8.winnerId)} />
-          <path d="M 1205,620 H 1175 V 592 H 1145" fill="none" className={getWireClasses(r16_8.teamBId, r16_8.winnerId)} />
+          {/* Pair 8 (R16-8): -> QF4 Team B */}
+          <path d="M 1205,564 H 1175 V 592 H 1145" fill="none" className={getWireClasses(r16_8.teamAId, r16_8W)} />
+          <path d="M 1205,620 H 1175 V 592 H 1145" fill="none" className={getWireClasses(r16_8.teamBId, r16_8W)} />
 
           {/* QF4 -> Semifinal 2 Team B */}
-          <path d="M 975,476 H 940 V 378 H 900" fill="none" className={getWireClasses(qf_4.teamAId, qf_4.winnerId)} strokeWidth="2.5" />
-          <path d="M 975,592 H 940 V 378 H 900" fill="none" className={getWireClasses(qf_4.teamBId, qf_4.winnerId)} strokeWidth="2.5" />
+          <path d="M 975,476 H 940 V 378 H 900" fill="none" className={getWireClasses(qf_4.teamAId, qf_4W)} strokeWidth="2.5" />
+          <path d="M 975,592 H 940 V 378 H 900" fill="none" className={getWireClasses(qf_4.teamBId, qf_4W)} strokeWidth="2.5" />
         </g>
 
         {/* ----------------- RIGHT SEMIFINALS TO CENTER GRAND FINAL ----------------- */}
         <g className="text-cyan-400">
-          <path d="M 780,290 H 735" fill="none" strokeWidth="3" className={sf_2.winnerId === sf_2.teamAId ? "stroke-cyan-400 opacity-100 filter drop-shadow-[0_0_10px_#00D5FF]" : "stroke-cyan-400 opacity-25"} />
+          <path d="M 780,290 H 735" fill="none" strokeWidth="3" className={sf_2W && sf_2W === String(sf_2.teamAId) ? "stroke-cyan-400 opacity-100 filter drop-shadow-[0_0_10px_#00D5FF]" : "stroke-cyan-400 opacity-25"} />
         </g>
         <g className="text-rose-400">
-          <path d="M 780,378 H 735" fill="none" strokeWidth="3" className={sf_2.winnerId === sf_2.teamBId ? "stroke-rose-400 opacity-100 filter drop-shadow-[0_0_10px_#F43F5E]" : "stroke-rose-400 opacity-25"} />
+          <path d="M 780,378 H 735" fill="none" strokeWidth="3" className={sf_2W && sf_2W === String(sf_2.teamBId) ? "stroke-rose-400 opacity-100 filter drop-shadow-[0_0_10px_#F43F5E]" : "stroke-rose-400 opacity-25"} />
         </g>
       </svg>
 
@@ -1621,9 +1695,9 @@ function DualWingBracket16View({
         <div className="relative group">
           <div
             className={`px-3 py-2 bg-gradient-to-r from-purple-900/90 via-purple-700/80 to-purple-900/90 border-2 border-purple-400 text-center clip-tactical cursor-pointer hover:scale-105 transition-all ${
-              sf_1.winnerId === sf_1.teamAId
+              sf_1W && sf_1W === String(sf_1.teamAId)
                 ? 'ring-2 ring-white shadow-[0_0_25px_rgba(168,85,247,0.9)] opacity-100'
-                : sf_1.winnerId
+                : sf_1W
                 ? 'opacity-35 line-through decoration-purple-400/50'
                 : 'shadow-[0_0_15px_rgba(168,85,247,0.5)]'
             }`}
@@ -1634,7 +1708,9 @@ function DualWingBracket16View({
             </div>
             <div className="text-[9px] font-mono text-purple-200 uppercase tracking-widest font-bold flex items-center justify-center gap-1">
               <span>SEMIFINAL</span>
-              {sf_1.scoreA > 0 && <span className="font-mono font-black text-white ml-1">({sf_1.scoreA})</span>}
+              {(sf_1.scoreA > 0 || sf_1.status === 'live' || sf_1.status === 'completed') && (
+                <span className="font-mono font-black text-white ml-1">({sf_1.scoreA})</span>
+              )}
             </div>
           </div>
         </div>
@@ -1643,9 +1719,9 @@ function DualWingBracket16View({
         <div className="relative group">
           <div
             className={`px-3 py-2 bg-gradient-to-r from-orange-900/90 via-orange-600/80 to-orange-900/90 border-2 border-orange-400 text-center clip-tactical cursor-pointer hover:scale-105 transition-all ${
-              sf_1.winnerId === sf_1.teamBId
+              sf_1W && sf_1W === String(sf_1.teamBId)
                 ? 'ring-2 ring-white shadow-[0_0_25px_rgba(249,115,22,0.9)] opacity-100'
-                : sf_1.winnerId
+                : sf_1W
                 ? 'opacity-35 line-through decoration-orange-400/50'
                 : 'shadow-[0_0_15px_rgba(249,115,22,0.5)]'
             }`}
@@ -1656,7 +1732,9 @@ function DualWingBracket16View({
             </div>
             <div className="text-[9px] font-mono text-orange-200 uppercase tracking-widest font-bold flex items-center justify-center gap-1">
               <span>SEMIFINAL</span>
-              {sf_1.scoreB > 0 && <span className="font-mono font-black text-white ml-1">({sf_1.scoreB})</span>}
+              {(sf_1.scoreB > 0 || sf_1.status === 'live' || sf_1.status === 'completed') && (
+                <span className="font-mono font-black text-white ml-1">({sf_1.scoreB})</span>
+              )}
             </div>
           </div>
         </div>
@@ -1680,13 +1758,13 @@ function DualWingBracket16View({
         {/* Championship Match Cards (Left vs Right) */}
         <div className="w-full space-y-3">
           
-          {/* Top Finalist (from Left Wing: Ghost Reapers) */}
+          {/* Top Finalist (from Left Wing) */}
           <div
             onClick={() => onSelectMatch(finalMatch)}
             className={`w-full p-2.5 bg-gradient-to-r from-orange-900/90 via-[#2A1406] to-orange-900/90 border-2 border-orange-400 text-center clip-tactical cursor-pointer hover:scale-105 transition-all relative overflow-hidden ${
-              finalMatch.winnerId === finalMatch.teamAId
+              finalW && finalW === String(finalMatch.teamAId)
                 ? 'ring-2 ring-tactical-gold shadow-[0_0_30px_rgba(255,184,0,0.8)] opacity-100'
-                : finalMatch.winnerId
+                : finalW
                 ? 'opacity-35 line-through decoration-orange-400/50'
                 : 'shadow-[0_0_20px_rgba(249,115,22,0.6)]'
             }`}
@@ -1696,7 +1774,9 @@ function DualWingBracket16View({
             </div>
             <div className="text-[9px] font-mono text-orange-300 uppercase tracking-widest font-bold flex items-center justify-center gap-1 mt-0.5">
               <span>CHAMPIONSHIP</span>
-              {finalMatch.scoreA > 0 && <span className="text-white font-mono font-black ml-1">({finalMatch.scoreA})</span>}
+              {(finalMatch.scoreA > 0 || finalMatch.status === 'live' || finalMatch.status === 'completed') && (
+                <span className="text-white font-mono font-black ml-1">({finalMatch.scoreA})</span>
+              )}
             </div>
           </div>
 
@@ -1709,13 +1789,13 @@ function DualWingBracket16View({
             <div className="h-[1px] flex-1 bg-gradient-to-r from-transparent via-tactical-gold to-transparent" />
           </div>
 
-          {/* Bottom Finalist (from Right Wing: Alpha Protocol) */}
+          {/* Bottom Finalist (from Right Wing) */}
           <div
             onClick={() => onSelectMatch(finalMatch)}
             className={`w-full p-2.5 bg-gradient-to-r from-cyan-900/90 via-[#0A1B28] to-cyan-900/90 border-2 border-cyan-400 text-center clip-tactical cursor-pointer hover:scale-105 transition-all relative overflow-hidden ${
-              finalMatch.winnerId === finalMatch.teamBId
+              finalW && finalW === String(finalMatch.teamBId)
                 ? 'ring-2 ring-tactical-gold shadow-[0_0_30px_rgba(255,184,0,0.8)] opacity-100'
-                : finalMatch.winnerId
+                : finalW
                 ? 'opacity-35 line-through decoration-cyan-400/50'
                 : 'shadow-[0_0_20px_rgba(0,213,255,0.6)]'
             }`}
@@ -1725,7 +1805,9 @@ function DualWingBracket16View({
             </div>
             <div className="text-[9px] font-mono text-cyan-300 uppercase tracking-widest font-bold flex items-center justify-center gap-1 mt-0.5">
               <span>CHAMPIONSHIP</span>
-              {finalMatch.scoreB > 0 && <span className="text-white font-mono font-black ml-1">({finalMatch.scoreB})</span>}
+              {(finalMatch.scoreB > 0 || finalMatch.status === 'live' || finalMatch.status === 'completed') && (
+                <span className="text-white font-mono font-black ml-1">({finalMatch.scoreB})</span>
+              )}
             </div>
           </div>
         </div>
@@ -1756,9 +1838,9 @@ function DualWingBracket16View({
         <div className="relative group">
           <div
             className={`px-3 py-2 bg-gradient-to-r from-cyan-900/90 via-cyan-600/80 to-cyan-900/90 border-2 border-cyan-400 text-center clip-tactical cursor-pointer hover:scale-105 transition-all ${
-              sf_2.winnerId === sf_2.teamAId
+              sf_2W && sf_2W === String(sf_2.teamAId)
                 ? 'ring-2 ring-white shadow-[0_0_25px_rgba(0,213,255,0.9)] opacity-100'
-                : sf_2.winnerId
+                : sf_2W
                 ? 'opacity-35 line-through decoration-cyan-400/50'
                 : 'shadow-[0_0_15px_rgba(0,213,255,0.5)]'
             }`}
@@ -1769,7 +1851,9 @@ function DualWingBracket16View({
             </div>
             <div className="text-[9px] font-mono text-cyan-200 uppercase tracking-widest font-bold flex items-center justify-center gap-1">
               <span>SEMIFINAL</span>
-              {sf_2.scoreA > 0 && <span className="font-mono font-black text-white ml-1">({sf_2.scoreA})</span>}
+              {(sf_2.scoreA > 0 || sf_2.status === 'live' || sf_2.status === 'completed') && (
+                <span className="font-mono font-black text-white ml-1">({sf_2.scoreA})</span>
+              )}
             </div>
           </div>
         </div>
@@ -1778,9 +1862,9 @@ function DualWingBracket16View({
         <div className="relative group">
           <div
             className={`px-3 py-2 bg-gradient-to-r from-rose-900/90 via-rose-600/80 to-rose-900/90 border-2 border-rose-400 text-center clip-tactical cursor-pointer hover:scale-105 transition-all ${
-              sf_2.winnerId === sf_2.teamBId
+              sf_2W && sf_2W === String(sf_2.teamBId)
                 ? 'ring-2 ring-white shadow-[0_0_25px_rgba(244,63,94,0.9)] opacity-100'
-                : sf_2.winnerId
+                : sf_2W
                 ? 'opacity-35 line-through decoration-rose-400/50'
                 : 'shadow-[0_0_15px_rgba(244,63,94,0.5)]'
             }`}
@@ -1791,7 +1875,9 @@ function DualWingBracket16View({
             </div>
             <div className="text-[9px] font-mono text-rose-200 uppercase tracking-widest font-bold flex items-center justify-center gap-1">
               <span>SEMIFINAL</span>
-              {sf_2.scoreB > 0 && <span className="font-mono font-black text-white ml-1">({sf_2.scoreB})</span>}
+              {(sf_2.scoreB > 0 || sf_2.status === 'live' || sf_2.status === 'completed') && (
+                <span className="font-mono font-black text-white ml-1">({sf_2.scoreB})</span>
+              )}
             </div>
           </div>
         </div>
@@ -2030,13 +2116,17 @@ function DualWingBracket8View({
   onSimulateWin,
   onSimulateRound,
 }: DualWingBracket8Props) {
-  const qf1 = bracket.quarterfinals.find((m) => m.bracketPosition === 1 || m.matchNumber === 101) || bracket.quarterfinals[0] || null;
-  const qf2 = bracket.quarterfinals.find((m) => m.bracketPosition === 2 || m.matchNumber === 102) || bracket.quarterfinals[1] || null;
-  const qf3 = bracket.quarterfinals.find((m) => m.bracketPosition === 3 || m.matchNumber === 103) || bracket.quarterfinals[2] || null;
-  const qf4 = bracket.quarterfinals.find((m) => m.bracketPosition === 4 || m.matchNumber === 104) || bracket.quarterfinals[3] || null;
+  const findSlot = (list: Match[], pos: number, num: number) =>
+    list.find((m) => m.bracketPosition === pos || m.matchNumber === num) ||
+    (list[pos - 1] && !list[pos - 1].bracketPosition ? list[pos - 1] : null);
 
-  const sf1 = bracket.semifinals.find((m) => m.bracketPosition === 1 || m.matchNumber === 105) || bracket.semifinals[0] || null;
-  const sf2 = bracket.semifinals.find((m) => m.bracketPosition === 2 || m.matchNumber === 106) || bracket.semifinals[1] || null;
+  const qf1 = findSlot(bracket.quarterfinals, 1, 101);
+  const qf2 = findSlot(bracket.quarterfinals, 2, 102);
+  const qf3 = findSlot(bracket.quarterfinals, 3, 103);
+  const qf4 = findSlot(bracket.quarterfinals, 4, 104);
+
+  const sf1 = findSlot(bracket.semifinals, 1, 105);
+  const sf2 = findSlot(bracket.semifinals, 2, 106);
   const finalMatch = bracket.final || null;
 
   const isQF1AWin = Boolean(qf1?.winnerId && String(qf1.winnerId) === String(qf1.teamAId)) || (qf1?.status === 'completed' && (qf1.scoreA ?? 0) > (qf1.scoreB ?? 0));

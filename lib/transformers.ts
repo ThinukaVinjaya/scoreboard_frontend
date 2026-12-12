@@ -130,17 +130,36 @@ export function transformBackendMatch(raw: any): Match {
   const stageLower = stage.toLowerCase();
   const matchNum = raw.matchNumber !== undefined ? Number(raw.matchNumber) : undefined;
 
+  const extractStagePos = (s: string): number | undefined => {
+    const cleaned = s
+      .replace(/round\s*of\s*(16|8)/gi, '')
+      .replace(/\b(1st|first|2nd|second)\s*round\b/gi, '')
+      .replace(/\bmr\s*\d+\b/gi, '')
+      .replace(/\b(3rd|third)\s*(place)?\b/gi, '');
+    const m = cleaned.match(/(\d+)/);
+    return m ? Number(m[1]) : undefined;
+  };
+
   let bracketRound = raw.bracketRound;
   let bracketPosition = raw.bracketPosition;
 
   if (!bracketRound) {
-    if (stageLower.includes('round of 16')) {
+    if (
+      stageLower.includes('round of 16') ||
+      /\br16\b/.test(stageLower) ||
+      stageLower.includes('first round') ||
+      stageLower.includes('1st round') ||
+      stageLower.includes('night match') ||
+      stageLower.includes('opening playoff')
+    ) {
       bracketRound = 'round_of_16';
+      bracketPosition = bracketPosition || extractStagePos(stageLower);
     } else if (stageLower.includes('round of 8')) {
       bracketRound = 'round_of_8';
-    } else if (stageLower.includes('night match') || stageLower.includes('first round') || stageLower.includes('playoff')) {
+      bracketPosition = bracketPosition || extractStagePos(stageLower);
+    } else if (stageLower.includes('playoff')) {
       bracketRound = 'playoffs';
-      bracketPosition = bracketPosition || Number(stageLower.match(/\d+/)?.[0]) || undefined;
+      bracketPosition = bracketPosition || extractStagePos(stageLower);
     } else if (matchNum === 101 || stageLower.includes('quarterfinal 1') || stageLower.includes('quarterfinal 01')) {
       bracketRound = 'quarterfinals';
       bracketPosition = bracketPosition || 1;
@@ -165,17 +184,20 @@ export function transformBackendMatch(raw: any): Match {
     } else if (matchNum === 108 || stageLower.includes('3rd') || stageLower.includes('bronze')) {
       bracketRound = 'third_place';
       bracketPosition = bracketPosition || 1;
-    } else if (stageLower.includes('quarterfinal') || stageLower.includes('qf')) {
+    } else if (stageLower.includes('quarterfinal') || /\bqf\s*\d*\b/.test(stageLower)) {
       bracketRound = 'quarterfinals';
-    } else if (stageLower.includes('semifinal') || stageLower.includes('sf')) {
+      bracketPosition = bracketPosition || extractStagePos(stageLower);
+    } else if (stageLower.includes('semifinal') || /\bsf\s*\d*\b/.test(stageLower)) {
       bracketRound = 'semifinals';
+      bracketPosition = bracketPosition || extractStagePos(stageLower);
     } else if (stageLower.includes('final')) {
       bracketRound = 'final';
     }
   }
 
   if (!bracketPosition && matchNum) {
-    if (matchNum >= 101 && matchNum <= 104) bracketPosition = matchNum - 100;
+    if (matchNum >= 201 && matchNum <= 208) bracketPosition = matchNum - 200;
+    else if (matchNum >= 101 && matchNum <= 104) bracketPosition = matchNum - 100;
     else if (matchNum === 105) bracketPosition = 1;
     else if (matchNum === 106) bracketPosition = 2;
     else if (matchNum === 107 || matchNum === 108) bracketPosition = 1;

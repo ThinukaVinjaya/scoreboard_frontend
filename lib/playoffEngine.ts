@@ -313,10 +313,100 @@ export function generatePlayoffTreeFromTeams(teams?: Team[], manualMatches?: Mat
   return matches;
 }
 
+function extractStagePositionFrontend(stageStr: string): number | undefined {
+  const cleaned = stageStr
+    .replace(/round\s*of\s*(16|8)/gi, '')
+    .replace(/\b(1st|first|2nd|second)\s*round\b/gi, '')
+    .replace(/\bmr\s*\d+\b/gi, '')
+    .replace(/\b(3rd|third)\s*(place)?\b/gi, '');
+  const match = cleaned.match(/(\d+)/);
+  if (!match) return undefined;
+  const num = parseInt(match[1], 10);
+  return Number.isFinite(num) && num > 0 ? num : undefined;
+}
+
+function normalizeMatchBracketMeta(
+  m: Match,
+  hasSixteenTeamOpeningRound: boolean
+): {
+  bracketRound: Match['bracketRound'];
+  bracketPosition: number | undefined;
+} {
+  let bracketRound = m.bracketRound;
+  let bracketPosition = m.bracketPosition;
+  const stageLower = (m.stage || '').toLowerCase();
+  const num = m.matchNumber || 0;
+
+  if (bracketRound === 'playoffs') {
+    bracketRound = hasSixteenTeamOpeningRound ? 'round_of_16' : 'quarterfinals';
+  } else if (bracketRound === 'round_of_8') {
+    bracketRound = 'quarterfinals';
+  } else if (!bracketRound) {
+    if (
+      stageLower.includes('round of 16') ||
+      /\br16\b/.test(stageLower) ||
+      stageLower.includes('first round') ||
+      stageLower.includes('1st round') ||
+      stageLower.includes('night match') ||
+      stageLower.includes('opening playoff')
+    ) {
+      bracketRound = hasSixteenTeamOpeningRound ? 'round_of_16' : 'quarterfinals';
+    } else if (stageLower.includes('round of 8')) {
+      bracketRound = 'quarterfinals';
+    } else if (num === 101 || stageLower.includes('quarterfinal 1') || stageLower.includes('quarterfinal 01')) {
+      bracketRound = 'quarterfinals';
+      bracketPosition = bracketPosition || 1;
+    } else if (num === 102 || stageLower.includes('quarterfinal 2') || stageLower.includes('quarterfinal 02')) {
+      bracketRound = 'quarterfinals';
+      bracketPosition = bracketPosition || 2;
+    } else if (num === 103 || stageLower.includes('quarterfinal 3') || stageLower.includes('quarterfinal 03')) {
+      bracketRound = 'quarterfinals';
+      bracketPosition = bracketPosition || 3;
+    } else if (num === 104 || stageLower.includes('quarterfinal 4') || stageLower.includes('quarterfinal 04')) {
+      bracketRound = 'quarterfinals';
+      bracketPosition = bracketPosition || 4;
+    } else if (num === 105 || stageLower.includes('semifinal 1') || stageLower.includes('semifinal 01')) {
+      bracketRound = 'semifinals';
+      bracketPosition = bracketPosition || 1;
+    } else if (num === 106 || stageLower.includes('semifinal 2') || stageLower.includes('semifinal 02')) {
+      bracketRound = 'semifinals';
+      bracketPosition = bracketPosition || 2;
+    } else if (num === 107 || stageLower.includes('grand final') || stageLower.includes('championship final')) {
+      bracketRound = 'final';
+      bracketPosition = bracketPosition || 1;
+    } else if (num === 108 || stageLower.includes('3rd') || stageLower.includes('bronze')) {
+      bracketRound = 'third_place';
+      bracketPosition = bracketPosition || 1;
+    } else if (stageLower.includes('quarterfinal') || /\bqf\s*\d*\b/.test(stageLower)) {
+      bracketRound = 'quarterfinals';
+    } else if (stageLower.includes('semifinal') || /\bsf\s*\d*\b/.test(stageLower)) {
+      bracketRound = 'semifinals';
+    } else if (stageLower.includes('final')) {
+      bracketRound = 'final';
+    } else if (/playoff/i.test(stageLower)) {
+      bracketRound = hasSixteenTeamOpeningRound ? 'round_of_16' : 'quarterfinals';
+    }
+  }
+
+  if (!bracketPosition && stageLower) {
+    bracketPosition = extractStagePositionFrontend(stageLower);
+  }
+
+  if (!bracketPosition && num) {
+    if (num >= 201 && num <= 208) bracketPosition = num - 200;
+    else if (num >= 101 && num <= 104) bracketPosition = num - 100;
+    else if (num === 105) bracketPosition = 1;
+    else if (num === 106) bracketPosition = 2;
+    else if (num === 107 || num === 108) bracketPosition = 1;
+  }
+
+  return { bracketRound, bracketPosition };
+}
+
 /**
  * Dynamic Bracket Analyzer & Winner Advancement Engine
  * Analyzes match outcomes, determines winners (MR12 target 13 rounds), and pushes winners down the tree.
- * Uses multi-pass cascading loop so downstream matches (QF -> SF -> Grand Final -> Champion)
+ * Uses multi-pass cascading loop so downstream matches (R16 -> QF -> SF -> Grand Final -> Champion)
  * automatically update all the way to the trophy pedestal in a single operation.
  */
 export function analyzeAndAdvanceBracketWinners(
@@ -327,6 +417,15 @@ export function analyzeAndAdvanceBracketWinners(
   const cloned: Match[] = JSON.parse(JSON.stringify(matches));
   let champion: Team | null = null;
 
+  const nightRoundMatches = cloned.filter((m) =>
+    m.bracketRound === 'playoffs' ||
+    (!m.bracketRound && /night match|first round|1st round|opening playoff|playoff/i.test(m.stage || ''))
+  );
+  const hasSixteenTeamOpeningRound =
+    cloned.some((m) => m.bracketRound === 'round_of_16') ||
+    nightRoundMatches.length > 4 ||
+    nightRoundMatches.some((m) => (m.bracketPosition || 0) > 4);
+
   // Build lookup index
   const matchMap = new Map<string, Match>();
   cloned.forEach((m) => matchMap.set(m.id, m));
@@ -334,9 +433,41 @@ export function analyzeAndAdvanceBracketWinners(
   const teamLookup = new Map<string, Team>();
   teams.forEach((t) => teamLookup.set(t.id, t));
 
+  const findNextBracketMatch = (
+    targetRound: Match['bracketRound'],
+    targetPos: number,
+    nextId?: string,
+    nextNum?: number
+  ): Match | undefined => {
+    if (nextId) {
+      const byId = matchMap.get(nextId);
+      if (byId) return byId;
+    }
+    const byRoundAndPos = cloned.find((candidate) => {
+      const meta = normalizeMatchBracketMeta(candidate, hasSixteenTeamOpeningRound);
+      return meta.bracketRound === targetRound && (meta.bracketPosition || 1) === targetPos;
+    });
+    if (byRoundAndPos) return byRoundAndPos;
+
+    if (nextNum) {
+      const byNum = cloned.find((m) => m.matchNumber === nextNum);
+      if (byNum) return byNum;
+    }
+    if (nextId === 'm-105' || nextId === '105') {
+      return matchMap.get('m-sf-1') || cloned.find((m) => m.matchNumber === 105);
+    }
+    if (nextId === 'm-106' || nextId === '106') {
+      return matchMap.get('m-sf-2') || cloned.find((m) => m.matchNumber === 106);
+    }
+    if (nextId === 'm-107' || nextId === '107') {
+      return matchMap.get('m-gf') || cloned.find((m) => m.matchNumber === 107);
+    }
+    return undefined;
+  };
+
   let changedInPass = true;
   let pass = 0;
-  const maxPasses = 8; // Deep cascading through R16 -> QF -> SF -> Final -> Champion
+  const maxPasses = 10; // Deep cascading through R16 -> QF -> SF -> Final -> Champion
 
   while (changedInPass && pass < maxPasses) {
     changedInPass = false;
@@ -370,106 +501,66 @@ export function analyzeAndAdvanceBracketWinners(
         }
       }
 
-      // 2. Advance winner to the downstream match (QF, SF, or Grand Final)
-      let nextId = match.nextMatchId;
-      let nextNum = (match as any).nextMatchNumber;
-      let nextSlot = match.nextMatchSlot;
-
-      const roundLower = (match.bracketRound || '').toLowerCase();
-      const stageLower = (match.stage || '').toLowerCase();
-      const mNum = match.matchNumber || (match.bracketPosition ? 100 + match.bracketPosition : 0);
-
-      const isQF1 =
-        mNum === 101 ||
-        mNum === 1 ||
-        (roundLower === 'quarterfinals' && match.bracketPosition === 1) ||
-        stageLower.includes('quarterfinal 1') ||
-        stageLower.includes('quarterfinal 01');
-      const isQF2 =
-        mNum === 102 ||
-        mNum === 2 ||
-        (roundLower === 'quarterfinals' && match.bracketPosition === 2) ||
-        stageLower.includes('quarterfinal 2') ||
-        stageLower.includes('quarterfinal 02');
-      const isQF3 =
-        mNum === 103 ||
-        mNum === 3 ||
-        (roundLower === 'quarterfinals' && match.bracketPosition === 3) ||
-        stageLower.includes('quarterfinal 3') ||
-        stageLower.includes('quarterfinal 03');
-      const isQF4 =
-        mNum === 104 ||
-        mNum === 4 ||
-        (roundLower === 'quarterfinals' && match.bracketPosition === 4) ||
-        stageLower.includes('quarterfinal 4') ||
-        stageLower.includes('quarterfinal 04');
-
-      const isSF1 =
-        mNum === 105 ||
-        (roundLower === 'semifinals' && match.bracketPosition === 1) ||
-        stageLower.includes('semifinal 1') ||
-        stageLower.includes('semifinal 01') ||
-        match.id === 'm-sf-1';
-      const isSF2 =
-        mNum === 106 ||
-        (roundLower === 'semifinals' && match.bracketPosition === 2) ||
-        stageLower.includes('semifinal 2') ||
-        stageLower.includes('semifinal 02') ||
-        match.id === 'm-sf-2';
-
-      if (isQF1) {
-        nextId = nextId || 'm-sf-1';
-        nextNum = nextNum || 105;
-        nextSlot = nextSlot || 'teamA';
-      } else if (isQF2) {
-        nextId = nextId || 'm-sf-1';
-        nextNum = nextNum || 105;
-        nextSlot = nextSlot || 'teamB';
-      } else if (isQF3) {
-        nextId = nextId || 'm-sf-2';
-        nextNum = nextNum || 106;
-        nextSlot = nextSlot || 'teamA';
-      } else if (isQF4) {
-        nextId = nextId || 'm-sf-2';
-        nextNum = nextNum || 106;
-        nextSlot = nextSlot || 'teamB';
-      } else if (isSF1) {
-        nextId = nextId || 'm-gf';
-        nextNum = nextNum || 107;
-        nextSlot = nextSlot || 'teamA';
-      } else if (isSF2) {
-        nextId = nextId || 'm-gf';
-        nextNum = nextNum || 107;
-        nextSlot = nextSlot || 'teamB';
+      if (
+        match.winnerId &&
+        (match.status !== 'completed' || (match.scoreA === match.scoreB && (match.scoreA > 0 || match.scoreB > 0)))
+      ) {
+        match.winnerId = undefined;
+        isUpdated = true;
+        changedInPass = true;
       }
 
-      if (match.winnerId && (nextId || nextNum)) {
-        let nextMatch = nextId ? matchMap.get(nextId) : null;
-        if (!nextMatch && nextNum) {
-          nextMatch = cloned.find((m) => m.matchNumber === nextNum);
-        }
-        if (!nextMatch && nextId) {
-          if (nextId === 'm-105' || nextId === '105') {
-            nextMatch = matchMap.get('m-sf-1') || cloned.find((m) => m.matchNumber === 105);
-          } else if (nextId === 'm-106' || nextId === '106') {
-            nextMatch = matchMap.get('m-sf-2') || cloned.find((m) => m.matchNumber === 106);
-          } else if (nextId === 'm-107' || nextId === '107') {
-            nextMatch = matchMap.get('m-gf') || cloned.find((m) => m.matchNumber === 107);
-          }
-        }
+      // 2. Advance winner to the downstream match (R16 -> QF -> SF -> Grand Final)
+      const meta = normalizeMatchBracketMeta(match, hasSixteenTeamOpeningRound);
+      const roundLower = (meta.bracketRound || '').toLowerCase();
+      const pos = meta.bracketPosition || 1;
 
-        // Dynamically create downstream match (Semifinals / Grand Final) if it does not exist yet!
-        if (!nextMatch && (nextId || nextNum)) {
+      let targetRound: Match['bracketRound'] | undefined;
+      let targetPos = 1;
+      let nextId = match.nextMatchId;
+      let nextNum = (match as any).nextMatchNumber as number | undefined;
+      let nextSlot = match.nextMatchSlot;
+
+      if (roundLower === 'round_of_16') {
+        targetRound = 'quarterfinals';
+        targetPos = Math.ceil(pos / 2);
+        nextId = `m-qf-${targetPos}`;
+        nextNum = 100 + targetPos;
+        nextSlot = pos % 2 === 1 ? 'teamA' : 'teamB';
+      } else if (roundLower === 'quarterfinals') {
+        targetRound = 'semifinals';
+        targetPos = Math.ceil(pos / 2);
+        nextId = `m-sf-${targetPos}`;
+        nextNum = 104 + targetPos;
+        nextSlot = pos % 2 === 1 ? 'teamA' : 'teamB';
+      } else if (roundLower === 'semifinals') {
+        targetRound = 'final';
+        targetPos = 1;
+        nextId = 'm-gf';
+        nextNum = 107;
+        nextSlot = pos % 2 === 1 ? 'teamA' : 'teamB';
+      }
+
+      if (match.winnerId && targetRound && (nextId || nextNum)) {
+        let nextMatch = findNextBracketMatch(targetRound, targetPos, nextId, nextNum);
+
+        // Dynamically create downstream match (Quarterfinals / Semifinals / Grand Final) if it does not exist yet!
+        if (!nextMatch) {
           const defaultTargetId = nextId || (nextNum ? `m-${nextNum}` : `m-auto-${Date.now()}`);
           const defaultStage =
-            isSF1 || isSF2
+            targetRound === 'final'
               ? 'Grand Final (LAN Main Auditorium Stage)'
-              : nextNum === 106 || isQF3 || isQF4
-              ? 'Semifinal 02 (MR12)'
-              : 'Semifinal 01 (MR12)';
-          const defaultRound = isSF1 || isSF2 ? 'final' : 'semifinals';
-          const defaultPos = isQF3 || isQF4 || isSF2 ? 2 : 1;
-          const defaultMap = isSF1 || isSF2 ? 'Mirage' : isQF3 || isQF4 ? 'Anubis' : 'Nuke';
+              : targetRound === 'semifinals'
+              ? `Semifinal 0${targetPos} (MR12)`
+              : `Quarterfinal 0${targetPos} (MR12)`;
+          const qfMaps: CS2Map[] = ['Mirage', 'Inferno', 'Dust II', 'Ancient'];
+          const sfMaps: CS2Map[] = ['Nuke', 'Anubis'];
+          const defaultMap: CS2Map =
+            targetRound === 'final'
+              ? 'Mirage'
+              : targetRound === 'semifinals'
+              ? sfMaps[(targetPos - 1) % sfMaps.length]
+              : qfMaps[(targetPos - 1) % qfMaps.length];
 
           const winningTeam = teamLookup.get(match.winnerId) || {
             id: match.winnerId,
@@ -478,23 +569,40 @@ export function analyzeAndAdvanceBracketWinners(
             logo: match.winnerId === match.teamAId ? match.teamALogo : match.teamBLogo,
           };
 
+          const placeholderA = getDefaultSlotPlaceholder(defaultTargetId, 'teamA');
+          const placeholderB = getDefaultSlotPlaceholder(defaultTargetId, 'teamB');
+
           nextMatch = {
             id: defaultTargetId,
             matchNumber: nextNum,
-            bracketRound: defaultRound,
-            bracketPosition: defaultPos,
-            nextMatchId: defaultRound === 'semifinals' ? 'm-gf' : undefined,
-            nextMatchSlot: defaultRound === 'semifinals' ? (defaultPos === 1 ? 'teamA' : 'teamB') : undefined,
+            bracketRound: targetRound,
+            bracketPosition: targetPos,
+            nextMatchId:
+              targetRound === 'quarterfinals'
+                ? targetPos <= 2
+                  ? 'm-sf-1'
+                  : 'm-sf-2'
+                : targetRound === 'semifinals'
+                ? 'm-gf'
+                : undefined,
+            nextMatchSlot:
+              targetRound === 'final' ? undefined : targetPos % 2 === 1 ? 'teamA' : 'teamB',
             stage: defaultStage,
-            teamAId: nextSlot === 'teamA' ? winningTeam.id : 'tbd-a',
-            teamAName: nextSlot === 'teamA' ? winningTeam.name : 'TBD',
-            teamATag: nextSlot === 'teamA' ? winningTeam.tag : 'TBD',
-            teamALogo: nextSlot === 'teamA' ? (winningTeam.logo || '/images/team-placeholder.svg') : '/images/team-placeholder.svg',
-            teamBId: nextSlot === 'teamB' ? winningTeam.id : 'tbd-b',
-            teamBName: nextSlot === 'teamB' ? winningTeam.name : 'TBD',
-            teamBTag: nextSlot === 'teamB' ? winningTeam.tag : 'TBD',
-            teamBLogo: nextSlot === 'teamB' ? (winningTeam.logo || '/images/team-placeholder.svg') : '/images/team-placeholder.svg',
-            map: defaultMap as any,
+            teamAId: nextSlot === 'teamA' ? winningTeam.id : placeholderA.id,
+            teamAName: nextSlot === 'teamA' ? winningTeam.name : placeholderA.name,
+            teamATag: nextSlot === 'teamA' ? winningTeam.tag : placeholderA.tag,
+            teamALogo:
+              nextSlot === 'teamA'
+                ? winningTeam.logo || '/images/team-placeholder.svg'
+                : placeholderA.logo,
+            teamBId: nextSlot === 'teamB' ? winningTeam.id : placeholderB.id,
+            teamBName: nextSlot === 'teamB' ? winningTeam.name : placeholderB.name,
+            teamBTag: nextSlot === 'teamB' ? winningTeam.tag : placeholderB.tag,
+            teamBLogo:
+              nextSlot === 'teamB'
+                ? winningTeam.logo || '/images/team-placeholder.svg'
+                : placeholderB.logo,
+            map: defaultMap,
             dateTime: new Date(Date.now() + 86400000).toISOString(),
             status: 'upcoming',
             scoreA: 0,
@@ -549,6 +657,45 @@ export function analyzeAndAdvanceBracketWinners(
             }
           }
 
+          if (nextMatch.bracketRound === 'semifinals') {
+            const hasWonSemifinal = cloned.some((candidate) => {
+              if (candidate.bracketRound !== 'semifinals' || candidate.status !== 'completed') return false;
+              const candidateWinnerId =
+                candidate.winnerId ||
+                (candidate.scoreA !== candidate.scoreB
+                  ? candidate.scoreA > candidate.scoreB
+                    ? candidate.teamAId
+                    : candidate.teamBId
+                  : undefined);
+              return candidateWinnerId === winningTeam.id;
+            });
+            if (!hasWonSemifinal) {
+              const finalMatch = cloned.find((candidate) => candidate.bracketRound === 'final');
+              if (finalMatch) {
+                (['teamA', 'teamB'] as const).forEach((side) => {
+                  const idKey = side === 'teamA' ? 'teamAId' : 'teamBId';
+                  const nameKey = side === 'teamA' ? 'teamAName' : 'teamBName';
+                  const tagKey = side === 'teamA' ? 'teamATag' : 'teamBTag';
+                  const logoKey = side === 'teamA' ? 'teamALogo' : 'teamBLogo';
+                  if (finalMatch[idKey] !== winningTeam.id) return;
+
+                  const placeholder = getDefaultSlotPlaceholder(finalMatch.id, side);
+                  finalMatch[idKey] = placeholder.id;
+                  finalMatch[nameKey] = placeholder.name;
+                  finalMatch[tagKey] = placeholder.tag;
+                  finalMatch[logoKey] = placeholder.logo;
+                  finalMatch.winnerId = undefined;
+                  finalMatch.scoreA = 0;
+                  finalMatch.scoreB = 0;
+                  finalMatch.currentRound = 0;
+                  finalMatch.status = 'upcoming';
+                  isUpdated = true;
+                  changedInPass = true;
+                });
+              }
+            }
+          }
+
           // If next match's winner was pointing to a team no longer participating, invalidate and re-evaluate
           if (
             nextMatch.winnerId &&
@@ -556,6 +703,9 @@ export function analyzeAndAdvanceBracketWinners(
             nextMatch.winnerId !== nextMatch.teamBId
           ) {
             nextMatch.winnerId = undefined;
+            nextMatch.scoreA = 0;
+            nextMatch.scoreB = 0;
+            nextMatch.currentRound = 0;
             if (nextMatch.status === 'completed') {
               nextMatch.status = 'upcoming';
             }
@@ -563,12 +713,20 @@ export function analyzeAndAdvanceBracketWinners(
             changedInPass = true;
           }
         }
-      } else if (!match.winnerId && (nextId || match.nextMatchId)) {
+      } else if (!match.winnerId && targetRound) {
         // If match winner is cleared or not yet determined, revert downstream slot to clean placeholder
-        const nextMatch = matchMap.get(nextId || match.nextMatchId!);
+        const nextMatch = findNextBracketMatch(targetRound, targetPos, nextId || match.nextMatchId, nextNum);
         if (nextMatch) {
           const slotToRevert = nextSlot || match.nextMatchSlot || 'teamA';
-          const placeholder = getDefaultSlotPlaceholder(nextMatch.id, slotToRevert);
+          const placeholderKey =
+            targetRound === 'quarterfinals'
+              ? `m-qf-${targetPos}`
+              : targetRound === 'semifinals'
+              ? `m-sf-${targetPos}`
+              : targetRound === 'final'
+              ? 'm-gf'
+              : nextMatch.id;
+          const placeholder = getDefaultSlotPlaceholder(placeholderKey, slotToRevert);
           if (slotToRevert === 'teamA') {
             if (
               nextMatch.teamAId !== placeholder.id &&
@@ -578,10 +736,14 @@ export function analyzeAndAdvanceBracketWinners(
               nextMatch.teamAName = placeholder.name;
               nextMatch.teamATag = placeholder.tag;
               nextMatch.teamALogo = placeholder.logo;
+              if (nextMatch.winnerId === match.teamAId || nextMatch.winnerId === match.teamBId) {
+                nextMatch.winnerId = undefined;
+                nextMatch.status = 'upcoming';
+              }
               isUpdated = true;
               changedInPass = true;
             }
-          } else if (match.nextMatchSlot === 'teamB') {
+          } else if (slotToRevert === 'teamB') {
             if (
               nextMatch.teamBId !== placeholder.id &&
               (nextMatch.teamBId === match.teamAId || nextMatch.teamBId === match.teamBId)
@@ -590,6 +752,10 @@ export function analyzeAndAdvanceBracketWinners(
               nextMatch.teamBName = placeholder.name;
               nextMatch.teamBTag = placeholder.tag;
               nextMatch.teamBLogo = placeholder.logo;
+              if (nextMatch.winnerId === match.teamAId || nextMatch.winnerId === match.teamBId) {
+                nextMatch.winnerId = undefined;
+                nextMatch.status = 'upcoming';
+              }
               isUpdated = true;
               changedInPass = true;
             }
@@ -598,7 +764,7 @@ export function analyzeAndAdvanceBracketWinners(
       }
 
       // 3. Grand Championship Final detection
-      if (match.bracketRound === 'final' && match.status === 'completed' && match.winnerId) {
+      if (meta.bracketRound === 'final' && match.status === 'completed' && match.winnerId) {
         champion =
           teamLookup.get(match.winnerId) ||
           ({
@@ -1082,74 +1248,28 @@ export function generate16TeamPlayoffTree(customTeams?: Team[]): Match[] {
 export function getPlayoffBracket(matches: Match[] = [], teams: Team[] = []): PlayoffBracket {
   const safeMatches = Array.isArray(matches) ? matches : [];
   const safeTeams = Array.isArray(teams) ? teams : [];
-  const nightRoundCount = safeMatches.filter((match) =>
+  const nightRoundMatches = safeMatches.filter((match) =>
     match.bracketRound === 'playoffs' ||
-    (!match.bracketRound && /night match|first round|playoff/i.test(match.stage || ''))
-  ).length;
+    (!match.bracketRound && /night match|first round|1st round|opening playoff|playoff/i.test(match.stage || ''))
+  );
   const hasSixteenTeamOpeningRound =
-    nightRoundCount > 4 || safeMatches.some((match) => match.bracketRound === 'round_of_16');
+    nightRoundMatches.length > 4 ||
+    nightRoundMatches.some((match) => (match.bracketPosition || 0) > 4) ||
+    safeMatches.some((match) => match.bracketRound === 'round_of_16');
 
   const normalizedMatches = safeMatches.map((m) => {
-    let bracketRound = m.bracketRound;
-    let bracketPosition = m.bracketPosition;
-    const stageLower = (m.stage || '').toLowerCase();
-    const num = m.matchNumber || 0;
-
-    if (bracketRound === 'playoffs') {
-      bracketRound = hasSixteenTeamOpeningRound ? 'round_of_16' : 'quarterfinals';
-    } else if (bracketRound === 'round_of_8') {
-      bracketRound = 'quarterfinals';
-    } else if (!bracketRound) {
-      if (num === 101 || stageLower.includes('quarterfinal 1') || stageLower.includes('quarterfinal 01')) {
-        bracketRound = 'quarterfinals';
-        bracketPosition = bracketPosition || 1;
-      } else if (num === 102 || stageLower.includes('quarterfinal 2') || stageLower.includes('quarterfinal 02')) {
-        bracketRound = 'quarterfinals';
-        bracketPosition = bracketPosition || 2;
-      } else if (num === 103 || stageLower.includes('quarterfinal 3') || stageLower.includes('quarterfinal 03')) {
-        bracketRound = 'quarterfinals';
-        bracketPosition = bracketPosition || 3;
-      } else if (num === 104 || stageLower.includes('quarterfinal 4') || stageLower.includes('quarterfinal 04')) {
-        bracketRound = 'quarterfinals';
-        bracketPosition = bracketPosition || 4;
-      } else if (num === 105 || stageLower.includes('semifinal 1') || stageLower.includes('semifinal 01')) {
-        bracketRound = 'semifinals';
-        bracketPosition = bracketPosition || 1;
-      } else if (num === 106 || stageLower.includes('semifinal 2') || stageLower.includes('semifinal 02')) {
-        bracketRound = 'semifinals';
-        bracketPosition = bracketPosition || 2;
-      } else if (num === 107 || stageLower.includes('grand final') || stageLower.includes('championship final')) {
-        bracketRound = 'final';
-        bracketPosition = bracketPosition || 1;
-      } else if (num === 108 || stageLower.includes('3rd') || stageLower.includes('bronze')) {
-        bracketRound = 'third_place';
-        bracketPosition = bracketPosition || 1;
-      } else if (stageLower.includes('quarterfinal') || stageLower.includes('qf')) {
-        bracketRound = 'quarterfinals';
-      } else if (stageLower.includes('semifinal') || stageLower.includes('sf')) {
-        bracketRound = 'semifinals';
-      } else if (stageLower.includes('final')) {
-        bracketRound = 'final';
-      } else if (/night match|first round|playoff/i.test(stageLower)) {
-        bracketRound = hasSixteenTeamOpeningRound ? 'round_of_16' : 'quarterfinals';
-      }
-    }
-
-    if (!bracketPosition && num) {
-      if (num >= 101 && num <= 104) bracketPosition = num - 100;
-      else if (num === 105) bracketPosition = 1;
-      else if (num === 106) bracketPosition = 2;
-      else if (num === 107 || num === 108) bracketPosition = 1;
-    }
-
+    const meta = normalizeMatchBracketMeta(m, hasSixteenTeamOpeningRound);
     return {
       ...m,
-      bracketRound,
-      bracketPosition,
+      bracketRound: meta.bracketRound,
+      bracketPosition: meta.bracketPosition,
     };
   });
 
-  const playoffList = normalizedMatches.filter((m) =>
+  const { updatedMatches: advancedMatches, champion: analyzedChampion } =
+    analyzeAndAdvanceBracketWinners(normalizedMatches, safeTeams);
+
+  const playoffList = advancedMatches.filter((m) =>
     ['round_of_16', 'quarterfinals', 'semifinals', 'final', 'third_place'].includes(m.bracketRound || '')
   );
 
@@ -1168,8 +1288,8 @@ export function getPlayoffBracket(matches: Match[] = [], teams: Team[] = []): Pl
   const final = playoffList.find((m) => m.bracketRound === 'final') || null;
   const thirdPlace = playoffList.find((m) => m.bracketRound === 'third_place') || null;
 
-  let champion: Team | null = null;
-  if (final && final.status === 'completed' && final.winnerId) {
+  let champion: Team | null = analyzedChampion;
+  if (!champion && final && final.status === 'completed' && final.winnerId) {
     champion =
       safeTeams.find((t) => t.id === final.winnerId) ||
       ({

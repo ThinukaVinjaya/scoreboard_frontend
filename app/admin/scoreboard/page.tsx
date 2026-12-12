@@ -181,6 +181,7 @@ export default function AdminScoreboardPage() {
   // Quick 1-click round increment for live match
   const handleQuickScore = async (team: 'teamA' | 'teamB', delta: number) => {
     if (!selectedMatchId) return;
+    const prevStatus = currentMatch?.status;
 
     // Instant local BroadcastChannel update (<10ms)
     const updated = incrementMatchScore(selectedMatchId, team, delta);
@@ -189,7 +190,9 @@ export default function AdminScoreboardPage() {
       setScoreB(updated.scoreB);
       setStatus(updated.status);
       showNotice(
-        `Round ${delta > 0 ? '+1' : '-1'} awarded to ${team === 'teamA' ? updated.teamATag : updated.teamBTag}! Projected instantly to auditorium screen.`
+        updated.status === 'completed'
+          ? `Match completed! ${updated.scoreA > updated.scoreB ? updated.teamATag : updated.teamBTag} advanced immediately in the playoff tree!`
+          : `Round ${delta > 0 ? '+1' : '-1'} awarded to ${team === 'teamA' ? updated.teamATag : updated.teamBTag}! Projected instantly to auditorium screen.`
       );
 
       try {
@@ -199,7 +202,9 @@ export default function AdminScoreboardPage() {
           currentRound: updated.scoreA + updated.scoreB,
           status: updated.status.toUpperCase(),
         });
-        if (updated.status === 'completed') await loadMatches();
+        if (updated.status === 'completed' || prevStatus === 'completed') {
+          await loadMatches();
+        }
       } catch (e) {
         // Safe backend sync fail
       }
@@ -234,14 +239,19 @@ export default function AdminScoreboardPage() {
 
   const handleSetStatus = async (newStatus: MatchStatus) => {
     if (!selectedMatchId) return;
+    const prevStatus = currentMatch?.status;
     setMatchLiveStatus(selectedMatchId, newStatus);
     setStatus(newStatus);
-    showNotice(`Match status set to: ${newStatus.toUpperCase()}`);
+    showNotice(
+      newStatus === 'completed'
+        ? 'Match completed! Winner advanced immediately in the playoff tree.'
+        : `Match status set to: ${newStatus.toUpperCase()}`
+    );
     try {
       await api.admin.updateMatchScore(selectedMatchId, {
         status: newStatus.toUpperCase(),
       });
-      if (newStatus === 'completed') await loadMatches();
+      if (newStatus === 'completed' || prevStatus === 'completed') await loadMatches();
     } catch (e) {}
   };
 
@@ -249,16 +259,17 @@ export default function AdminScoreboardPage() {
     e.preventDefault();
     if (!selectedMatchId) return;
 
-    updateMatchScore(selectedMatchId, Number(scoreA), Number(scoreB), status, mvp);
+    setStatus('completed');
+    updateMatchScore(selectedMatchId, Number(scoreA), Number(scoreB), 'completed', mvp);
     setSaveSuccess(true);
-    showNotice('Official score ratified! Public scoreboard and university standings updated.');
+    showNotice('Official score ratified! Winner advanced immediately in playoff tree & standings updated.');
     setTimeout(() => setSaveSuccess(false), 3000);
 
     try {
       await api.admin.publishMatchScore(selectedMatchId, {
         scoreA: Number(scoreA),
         scoreB: Number(scoreB),
-        status: status.toUpperCase(),
+        status: 'COMPLETED',
         mvp: mvp || undefined,
       });
       await loadMatches();

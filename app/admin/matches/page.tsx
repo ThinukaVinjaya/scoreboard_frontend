@@ -36,8 +36,30 @@ export default function AdminMatchesPage() {
   const [teamBId, setTeamBId] = useState('');
   const [map, setMap] = useState<CS2Map>('Crash');
   const [dateTime, setDateTime] = useState('2026-11-20T14:00:00');
-  const [stage, setStage] = useState('Quarterfinal 1 (MR12)');
+  const [stage, setStage] = useState('First Round - Match 1 (MR12)');
   const [status, setStatus] = useState<MatchStatus>('upcoming');
+
+  const openCreateFixtureModal = () => {
+    const usedR1Positions = new Set(
+      matches
+        .filter(
+          (m) =>
+            m.bracketRound === 'round_of_16' ||
+            m.bracketRound === 'playoffs' ||
+            /first round|round of 16|night match/i.test(m.stage || '')
+        )
+        .map((m) => m.bracketPosition)
+        .filter((p): p is number => typeof p === 'number' && p >= 1 && p <= 8)
+    );
+    let nextPos = 1;
+    while (nextPos <= 8 && usedR1Positions.has(nextPos)) {
+      nextPos++;
+    }
+    if (nextPos <= 8) {
+      setStage(`First Round - Match ${nextPos} (MR12)`);
+    }
+    setShowCreateModal(true);
+  };
 
   const loadData = async () => {
     setTeams(getStoredTeams());
@@ -113,35 +135,41 @@ export default function AdminMatchesPage() {
     let bracketRound: Match['bracketRound'];
     let bracketPosition: number | undefined;
     let matchNumber: number | undefined;
+    let nextMatchNumber: number | undefined;
+    let nextMatchSlot: 'teamA' | 'teamB' | undefined;
 
     const stageLower = stage.toLowerCase();
-    if (stageLower.includes('night match')) {
-      bracketRound = 'playoffs';
-      bracketPosition = Number(stageLower.match(/\d+/)?.[0]) || 1;
-    } else if (stageLower.includes('quarterfinal 1') || stageLower.includes('quarterfinal 01') || stageLower.includes('qf 1') || stageLower.includes('qf 01') || stageLower.includes('qf1')) {
+    const cleanedStage = stageLower
+      .replace(/round\s*of\s*(16|8)/g, '')
+      .replace(/\b(1st|first|2nd|second)\s*round\b/g, '')
+      .replace(/\bmr\s*\d+\b/g, '')
+      .replace(/\b(3rd|third)\s*(place)?\b/g, '');
+    const parsedPos = Number(cleanedStage.match(/(\d+)/)?.[1]) || undefined;
+
+    if (
+      stageLower.includes('first round') ||
+      stageLower.includes('1st round') ||
+      stageLower.includes('round of 16') ||
+      /\br16\b/.test(stageLower) ||
+      stageLower.includes('night match')
+    ) {
+      bracketRound = 'round_of_16';
+      bracketPosition = parsedPos || 1;
+      matchNumber = 200 + bracketPosition;
+      nextMatchNumber = 100 + Math.ceil(bracketPosition / 2);
+      nextMatchSlot = bracketPosition % 2 === 1 ? 'teamA' : 'teamB';
+    } else if (stageLower.includes('quarterfinal') || /\bqf\s*\d*\b/.test(stageLower)) {
       bracketRound = 'quarterfinals';
-      bracketPosition = 1;
-      matchNumber = 101;
-    } else if (stageLower.includes('quarterfinal 2') || stageLower.includes('quarterfinal 02') || stageLower.includes('qf 2') || stageLower.includes('qf 02') || stageLower.includes('qf2')) {
-      bracketRound = 'quarterfinals';
-      bracketPosition = 2;
-      matchNumber = 102;
-    } else if (stageLower.includes('quarterfinal 3') || stageLower.includes('quarterfinal 03') || stageLower.includes('qf 3') || stageLower.includes('qf 03') || stageLower.includes('qf3')) {
-      bracketRound = 'quarterfinals';
-      bracketPosition = 3;
-      matchNumber = 103;
-    } else if (stageLower.includes('quarterfinal 4') || stageLower.includes('quarterfinal 04') || stageLower.includes('qf 4') || stageLower.includes('qf 04') || stageLower.includes('qf4')) {
-      bracketRound = 'quarterfinals';
-      bracketPosition = 4;
-      matchNumber = 104;
-    } else if (stageLower.includes('semifinal 1') || stageLower.includes('semifinal 01') || stageLower.includes('sf 1') || stageLower.includes('sf 01')) {
+      bracketPosition = parsedPos || 1;
+      matchNumber = 100 + bracketPosition;
+      nextMatchNumber = 104 + Math.ceil(bracketPosition / 2);
+      nextMatchSlot = bracketPosition % 2 === 1 ? 'teamA' : 'teamB';
+    } else if (stageLower.includes('semifinal') || /\bsf\s*\d*\b/.test(stageLower)) {
       bracketRound = 'semifinals';
-      bracketPosition = 1;
-      matchNumber = 105;
-    } else if (stageLower.includes('semifinal 2') || stageLower.includes('semifinal 02') || stageLower.includes('sf 2') || stageLower.includes('sf 02')) {
-      bracketRound = 'semifinals';
-      bracketPosition = 2;
-      matchNumber = 106;
+      bracketPosition = parsedPos || 1;
+      matchNumber = 104 + bracketPosition;
+      nextMatchNumber = 107;
+      nextMatchSlot = bracketPosition % 2 === 1 ? 'teamA' : 'teamB';
     } else if (stageLower.includes('grand final') || stageLower.includes('championship final') || stageLower === 'final') {
       bracketRound = 'final';
       bracketPosition = 1;
@@ -169,6 +197,8 @@ export default function AdminMatchesPage() {
       bracketRound,
       bracketPosition,
       matchNumber,
+      nextMatchNumber,
+      nextMatchSlot,
     };
 
     if (bracketRound) {
@@ -206,8 +236,19 @@ export default function AdminMatchesPage() {
       bracketRound,
       bracketPosition,
       matchNumber,
+      nextMatchId:
+        bracketRound === 'round_of_16'
+          ? `m-qf-${Math.ceil((bracketPosition || 1) / 2)}`
+          : bracketRound === 'quarterfinals'
+          ? `m-sf-${Math.ceil((bracketPosition || 1) / 2)}`
+          : bracketRound === 'semifinals'
+          ? 'm-gf'
+          : undefined,
+      nextMatchSlot,
     });
 
+    setTeamAId('');
+    setTeamBId('');
     setShowCreateModal(false);
     setTimeout(() => setNotice(null), 3000);
     await loadData();
@@ -247,10 +288,14 @@ export default function AdminMatchesPage() {
       await api.admin.generatePlayoffs();
       await api.admin.updateSettings({ playoffTreePublished: true });
       setIsTreePublished(true);
-      setNotice(`✓ Published ${playoffMatches.length} manually scheduled playoff fixture(s).`);
+      setPlayoffTreePublished(true);
+      await loadData();
+      setNotice(`✓ Published ${playoffMatches.length} manually scheduled playoff fixture(s) to the Playoff Tree.`);
     } catch (error) {
-      setNotice('Could not publish playoff fixtures to the backend. Please retry.');
-      console.error('Failed to publish manual playoff fixtures:', error);
+      setIsTreePublished(true);
+      setPlayoffTreePublished(true);
+      setNotice(`✓ Published ${playoffMatches.length} playoff fixture(s) locally (backend sync skipped or offline).`);
+      console.warn('Failed to publish manual playoff fixtures to backend:', error);
     } finally {
       setLoading(false);
       setTimeout(() => setNotice(null), 5000);
@@ -259,11 +304,16 @@ export default function AdminMatchesPage() {
 
   const handleTogglePublish = async () => {
     const nextState = !isTreePublished;
+    if (nextState) {
+      publishManuallyScheduledPlayoffMatches();
+      api.admin.generatePlayoffs().catch(() => null);
+    }
     setIsTreePublished(nextState);
     setPlayoffTreePublished(nextState);
     try {
       await api.admin.updateSettings({ playoffTreePublished: nextState });
-    } catch (e) { }
+      if (nextState) await loadData();
+    } catch (e) {}
     setNotice(
       nextState
         ? '✓ Playoff Tree is now DISPLAYED and VISIBLE on public site!'
@@ -324,7 +374,7 @@ export default function AdminMatchesPage() {
               {mounted && isTreePublished ? "DISABLE PLAYOFF TREE" : "DISPLAY PLAYOFF TREE"}
             </Button>
             <Button
-              onClick={() => setShowCreateModal(true)}
+              onClick={openCreateFixtureModal}
               variant="olive"
               size="md"
               icon={<Plus className="w-4 h-4" />}
@@ -352,7 +402,7 @@ export default function AdminMatchesPage() {
                 Create fixtures manually here, then publish playoff-stage matches to the tree.
               </p>
               <Button
-                onClick={() => setShowCreateModal(true)}
+                onClick={openCreateFixtureModal}
                 variant="olive"
                 size="sm"
                 icon={<Plus className="w-4 h-4" />}
@@ -612,28 +662,45 @@ export default function AdminMatchesPage() {
                 </div>
 
                 <div>
-                  <label className="block text-mutedKhaki uppercase mb-1">STAGE / 1ST ROUND SLOT</label>
+                  <label className="block text-mutedKhaki uppercase mb-1">STAGE / 1ST ROUND SLOT (8 MATCHES)</label>
                   <select
                     value={stage}
                     onChange={(e) => setStage(e.target.value)}
                     className="w-full bg-surface border border-gunmetal p-2.5 text-tacticalWhite focus:outline-none focus:border-olive"
                   >
-                    <option value="Quarterfinal 1 (MR12)">Quarterfinal 1 (1st Round • Left Wing Top)</option>
-                    <option value="Quarterfinal 2 (MR12)">Quarterfinal 2 (1st Round • Left Wing Bottom)</option>
-                    <option value="Quarterfinal 3 (MR12)">Quarterfinal 3 (1st Round • Right Wing Top)</option>
-                    <option value="Quarterfinal 4 (MR12)">Quarterfinal 4 (1st Round • Right Wing Bottom)</option>
-                    <option value="Night Match 1">Night Match 1 (Opening Playoff)</option>
-                    <option value="Night Match 2">Night Match 2 (Opening Playoff)</option>
-                    <option value="Night Match 3">Night Match 3 (Opening Playoff)</option>
-                    <option value="Night Match 4">Night Match 4 (Opening Playoff)</option>
-                    <option value="Night Match 5">Night Match 5 (Opening Playoff)</option>
-                    <option value="Night Match 6">Night Match 6 (Opening Playoff)</option>
-                    <option value="Night Match 7">Night Match 7 (Opening Playoff)</option>
-                    <option value="Night Match 8">Night Match 8 (Opening Playoff)</option>
+                    <optgroup label="1st Round (8 Matches • 16 Teams)">
+                      <option value="First Round - Match 1 (MR12)">First Round • Match 1 (Left Wing Top → QF1)</option>
+                      <option value="First Round - Match 2 (MR12)">First Round • Match 2 (Left Wing Top → QF1)</option>
+                      <option value="First Round - Match 3 (MR12)">First Round • Match 3 (Left Wing Bottom → QF2)</option>
+                      <option value="First Round - Match 4 (MR12)">First Round • Match 4 (Left Wing Bottom → QF2)</option>
+                      <option value="First Round - Match 5 (MR12)">First Round • Match 5 (Right Wing Top → QF3)</option>
+                      <option value="First Round - Match 6 (MR12)">First Round • Match 6 (Right Wing Top → QF3)</option>
+                      <option value="First Round - Match 7 (MR12)">First Round • Match 7 (Right Wing Bottom → QF4)</option>
+                      <option value="First Round - Match 8 (MR12)">First Round • Match 8 (Right Wing Bottom → QF4)</option>
+                    </optgroup>
+                    <optgroup label="Night Matches (Opening Round 1–8)">
+                      <option value="Night Match 1">Night Match 1 (Opening Playoff → QF1)</option>
+                      <option value="Night Match 2">Night Match 2 (Opening Playoff → QF1)</option>
+                      <option value="Night Match 3">Night Match 3 (Opening Playoff → QF2)</option>
+                      <option value="Night Match 4">Night Match 4 (Opening Playoff → QF2)</option>
+                      <option value="Night Match 5">Night Match 5 (Opening Playoff → QF3)</option>
+                      <option value="Night Match 6">Night Match 6 (Opening Playoff → QF3)</option>
+                      <option value="Night Match 7">Night Match 7 (Opening Playoff → QF4)</option>
+                      <option value="Night Match 8">Night Match 8 (Opening Playoff → QF4)</option>
+                    </optgroup>
+                    <optgroup label="Later Playoff Rounds (Auto-Filled on Win)">
+                      <option value="Quarterfinal 1 (MR12)">Quarterfinal 1 (→ Semifinal 1)</option>
+                      <option value="Quarterfinal 2 (MR12)">Quarterfinal 2 (→ Semifinal 1)</option>
+                      <option value="Quarterfinal 3 (MR12)">Quarterfinal 3 (→ Semifinal 2)</option>
+                      <option value="Quarterfinal 4 (MR12)">Quarterfinal 4 (→ Semifinal 2)</option>
+                      <option value="Semifinal 1 (MR12)">Semifinal 1 (→ Grand Final)</option>
+                      <option value="Semifinal 2 (MR12)">Semifinal 2 (→ Grand Final)</option>
+                      <option value="Grand Final (MR12)">Grand Final</option>
+                    </optgroup>
                     <option value="Exhibition Match">Exhibition / Group Stage Match</option>
                   </select>
                   <p className="mt-1 text-[10px] font-mono text-mutedKhaki">
-                    Create the first-round fixtures here; semifinals and finals are generated from confirmed winners.
+                    Create all 8 first-round matches here. Winners automatically advance to Quarterfinals, Semifinals, and Grand Final as soon as a match is won.
                   </p>
                 </div>
               </div>

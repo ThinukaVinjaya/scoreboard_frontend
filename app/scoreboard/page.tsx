@@ -142,6 +142,13 @@ export default function ScoreboardPage() {
 
     const channel = getLiveBroadcastChannel();
     const handleBroadcast = (event: MessageEvent) => {
+      if (event.data?.type === 'CST_LIVE_MATCH_UPDATE' || event.data?.type === 'CST_16_MATCHES_UPDATE') {
+        if (Array.isArray(event.data.matches)) {
+          setMatches((prev) => (areMatchesEquivalent(prev, event.data.matches) ? prev : event.data.matches));
+        } else {
+          handleMatchesUpdate();
+        }
+      }
       if (event.data?.type === 'CST_PLAYOFF_PUBLISHED_UPDATE') {
         const pub = typeof event.data.published === 'boolean' ? event.data.published : isPlayoffTreePublished();
         setIsTreePublished(pub);
