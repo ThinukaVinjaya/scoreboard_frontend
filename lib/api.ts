@@ -1,5 +1,5 @@
 const rawApiUrl =
-  process.env.NEXT_PUBLIC_API_URL || 'https://lan-chalange-backend.vercel.app/api';
+  process.env.NEXT_PUBLIC_API_URL || 'https://scoreboard-xi-five.vercel.app/api';
 const cleanUrl = rawApiUrl.replace(/\/+$/, '');
 export const API_BASE_URL = cleanUrl.endsWith('/api') ? cleanUrl : `${cleanUrl}/api`;
 
@@ -48,8 +48,8 @@ class ApiClient {
         }
       } else {
         targetUrls.push(url);
-        if (!url.includes('lan-chalange-backend.vercel.app')) {
-          targetUrls.push(`https://lan-chalange-backend.vercel.app/api${endpoint}`);
+        if (!url.includes('scoreboard-xi-five.vercel.app')) {
+          targetUrls.push(`https://scoreboard-xi-five.vercel.app/api${endpoint}`);
         }
       }
     } else {

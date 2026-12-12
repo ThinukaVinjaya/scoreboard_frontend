@@ -30,7 +30,7 @@ The frontend for the CST LAN Challenge 2026 tournament website. It is built with
 
    To install the exact versions recorded in `package-lock.json` (recommended for a clean, reproducible setup), use `npm ci` instead. Use one of these commands, not both.
 
-4. (Optional) Configure the backend API. The app defaults to `http://localhost:5000/api`. To use another API URL, create a `.env.local` file in the project root and add:
+4. (Optional) Configure the backend API. The app defaults to the deployed backend. To use a local backend or another API URL, create a `.env.local` file in the project root and add:
 
    ```env
    NEXT_PUBLIC_API_URL=http://localhost:5000/api
